@@ -109,7 +109,7 @@ dependencies {
     }
 
     // Annotation processors
-    annotationProcessor 'com.google.dagger:dagger-compiler:2.60.1'
+    annotationProcessor 'com.google.dagger:dagger-compiler:2.61'
     compileOnly 'org.projectlombok:lombok:1.18.48'
     annotationProcessor 'org.projectlombok:lombok:1.18.48'
     
