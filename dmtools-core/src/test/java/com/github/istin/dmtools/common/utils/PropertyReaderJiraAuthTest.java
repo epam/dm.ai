@@ -144,6 +144,27 @@ public class PropertyReaderJiraAuthTest {
     }
 
     @Test
+    public void testBearerAuth_LegacyTokenOnly_ReturnsNull() {
+        // Under Bearer, JIRA_LOGIN_PASS_TOKEN is ignored — the credential comes only from JIRA_API_TOKEN
+        propertyReader.setTestProperty("JIRA_AUTH_TYPE", "Bearer");
+        propertyReader.setTestProperty("JIRA_LOGIN_PASS_TOKEN", "raw-legacy-pat");
+
+        // When / Then
+        assertNull("Bearer mode must ignore the legacy token", propertyReader.getJiraLoginPassToken());
+    }
+
+    @Test
+    public void testBearerAuth_EmailAndLegacyOnly_ReturnsNull() {
+        // Under Bearer, email + legacy token (no JIRA_API_TOKEN) still resolves to nothing
+        propertyReader.setTestProperty("JIRA_AUTH_TYPE", "Bearer");
+        propertyReader.setTestProperty("JIRA_EMAIL", "john.doe@company.com");
+        propertyReader.setTestProperty("JIRA_LOGIN_PASS_TOKEN", "raw-legacy-pat");
+
+        // When / Then
+        assertNull("Bearer mode must ignore the legacy token even with email set", propertyReader.getJiraLoginPassToken());
+    }
+
+    @Test
     public void testLegacyAuthentication_Base64Token() {
         // Given: only legacy base64 token is provided
         String legacyToken = "bGVnYWN5VG9rZW46cGFzc3dvcmQ="; // base64("legacyToken:password")

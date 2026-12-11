@@ -173,6 +173,25 @@ public class InMemoryConfigurationCoverageTest {
     }
 
     @Test
+    public void testGetJiraLoginPassTokenBearerIgnoresLegacyToken() {
+        // Under Bearer, JIRA_LOGIN_PASS_TOKEN is ignored — credential comes only from JIRA_API_TOKEN
+        config.setProperty(PropertyReader.JIRA_AUTH_TYPE, "Bearer");
+        config.setProperty(PropertyReader.JIRA_LOGIN_PASS_TOKEN, "raw-legacy-pat");
+
+        assertNull(config.getJiraLoginPassToken());
+    }
+
+    @Test
+    public void testGetJiraLoginPassTokenBearerWithEmailAndLegacyOnlyReturnsNull() {
+        // Under Bearer, email + legacy token (no JIRA_API_TOKEN) still resolves to nothing
+        config.setProperty(PropertyReader.JIRA_AUTH_TYPE, "Bearer");
+        config.setProperty(PropertyReader.JIRA_EMAIL, "user@example.com");
+        config.setProperty(PropertyReader.JIRA_LOGIN_PASS_TOKEN, "raw-legacy-pat");
+
+        assertNull(config.getJiraLoginPassToken());
+    }
+
+    @Test
     public void testGetJiraLoginPassTokenFallsBackToLegacyToken() {
         config.setProperty(PropertyReader.JIRA_LOGIN_PASS_TOKEN, "legacy-token");
         assertEquals("legacy-token", config.getJiraLoginPassToken());

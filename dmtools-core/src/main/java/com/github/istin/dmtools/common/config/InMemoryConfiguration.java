@@ -84,17 +84,19 @@ public class InMemoryConfiguration implements ApplicationConfiguration {
     
     @Override
     public String getJiraLoginPassToken() {
-        String apiToken = getJiraApiToken();
         String authType = getJiraAuthType();
 
-        // For Bearer auth, use the raw API token directly (no base64; JIRA_EMAIL is not required),
-        // mirroring the Confluence behavior
-        if (apiToken != null && !apiToken.trim().isEmpty() && "Bearer".equalsIgnoreCase(authType)) {
-            return apiToken.trim();
+        // Under Bearer auth the credential comes ONLY from JIRA_API_TOKEN (raw, no base64;
+        // JIRA_EMAIL not required) — the legacy JIRA_LOGIN_PASS_TOKEN property is ignored
+        if ("Bearer".equalsIgnoreCase(authType)) {
+            String apiToken = getJiraApiToken();
+            return (apiToken == null || apiToken.trim().isEmpty()) ? null : apiToken.trim();
         }
 
         // Priority 1: Use separate email and API token if both are available
         String email = getJiraEmail();
+        String apiToken = getJiraApiToken();
+
         if (email != null && !email.trim().isEmpty() &&
             apiToken != null && !apiToken.trim().isEmpty()) {
             // Automatically combine email:token and base64 encode

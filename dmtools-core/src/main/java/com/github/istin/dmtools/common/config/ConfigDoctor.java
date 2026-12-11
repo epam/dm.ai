@@ -77,13 +77,12 @@ public class ConfigDoctor {
         boolean hasApiToken = !isBlank(config.getJiraApiToken());
         boolean hasBasicAuth = !isBlank(config.getJiraEmail()) && hasApiToken;
         boolean hasLoginPassToken = !isBlank(config.getJiraLoginPassToken());
-        if (!hasBasicAuth && !hasLoginPassToken) {
-            if (isBearer) {
-                // Bearer auth only needs the raw API token (epam/dm.ai#910)
-                if (!hasApiToken) missing.add(PropertyReader.JIRA_API_TOKEN);
-            } else {
-                missing.add(PropertyReader.JIRA_EMAIL + " + " + PropertyReader.JIRA_API_TOKEN + " or " + PropertyReader.JIRA_LOGIN_PASS_TOKEN);
-            }
+        if (isBearer) {
+            // Under Bearer auth the credential comes ONLY from JIRA_API_TOKEN; the legacy
+            // JIRA_LOGIN_PASS_TOKEN property is ignored (epam/dm.ai#910)
+            if (!hasApiToken) missing.add(PropertyReader.JIRA_API_TOKEN);
+        } else if (!hasBasicAuth && !hasLoginPassToken) {
+            missing.add(PropertyReader.JIRA_EMAIL + " + " + PropertyReader.JIRA_API_TOKEN + " or " + PropertyReader.JIRA_LOGIN_PASS_TOKEN);
         }
         return result("jira", missing, isBearer ? "Bearer Jira authentication" : "Basic Jira authentication");
     }

@@ -151,6 +151,21 @@ public class ConfigDoctorCoverageTest {
     }
 
     @Test
+    public void testJiraBearerIgnoresLegacyTokenOnly() {
+        // Under Bearer the legacy JIRA_LOGIN_PASS_TOKEN is ignored — only JIRA_API_TOKEN counts
+        ApplicationConfiguration config = emptyConfig();
+        when(config.getJiraBasePath()).thenReturn("https://jira.example.com");
+        when(config.getJiraAuthType()).thenReturn("Bearer");
+        when(config.getJiraLoginPassToken()).thenReturn("raw-legacy-pat");
+
+        Map<String, ConfigDoctor.CheckResult> results = byName(ConfigDoctor.diagnose(config));
+        assertIncomplete(results, "jira");
+        List<String> missing = results.get("jira").getMissing();
+        assertEquals(1, missing.size());
+        assertEquals(PropertyReader.JIRA_API_TOKEN, missing.get(0));
+    }
+
+    @Test
     public void testJiraStatusIsAuthTypeAware() {
         ApplicationConfiguration bearerConfig = emptyConfig();
         when(bearerConfig.getJiraBasePath()).thenReturn("https://jira.example.com");
