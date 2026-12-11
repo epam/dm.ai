@@ -84,16 +84,21 @@ public class ConfigDoctor {
     private static CheckResult checkConfluence(ApplicationConfiguration config) {
         List<String> missing = new ArrayList<>();
         if (isBlank(config.getConfluenceBasePath())) missing.add(PropertyReader.CONFLUENCE_BASE_PATH);
-        // The client accepts EITHER email + API token, OR a ready CONFLUENCE_LOGIN_PASS_TOKEN (base64 email:token for
-        // Basic, the token itself for Bearer), exactly like Jira (epam/dm.ai#712: doctor reported "missing
-        // CONFLUENCE_API_TOKEN" for a working LOGIN_PASS_TOKEN setup).
-        boolean hasEmailAndToken = !isBlank(config.getConfluenceEmail()) && !isBlank(config.getConfluenceApiToken());
+        boolean isBearer = "Bearer".equalsIgnoreCase(config.getConfluenceAuthType());
+        boolean hasApiToken = !isBlank(config.getConfluenceApiToken());
+        boolean hasEmailAndToken = !isBlank(config.getConfluenceEmail()) && hasApiToken;
         boolean hasLoginPassToken = !isBlank(config.getConfluenceLoginPassToken());
-        if (!hasEmailAndToken && !hasLoginPassToken) {
-            if (isBlank(config.getConfluenceEmail())) missing.add(PropertyReader.CONFLUENCE_EMAIL);
-            if (isBlank(config.getConfluenceApiToken())) missing.add(PropertyReader.CONFLUENCE_API_TOKEN);
+        if (isBearer) {
+            // Under Bearer auth the credential comes ONLY from CONFLUENCE_API_TOKEN; the legacy
+            // CONFLUENCE_LOGIN_PASS_TOKEN property is ignored (epam/dm.ai#912)
+            if (!hasApiToken) missing.add(PropertyReader.CONFLUENCE_API_TOKEN);
+        } else if (!hasEmailAndToken && !hasLoginPassToken) {
+            // The client accepts EITHER email + API token, OR a ready CONFLUENCE_LOGIN_PASS_TOKEN
+            // (base64 email:token for Basic), exactly like Jira (epam/dm.ai#712: doctor reported
+            // "missing CONFLUENCE_API_TOKEN" for a working LOGIN_PASS_TOKEN setup).
+            missing.add(PropertyReader.CONFLUENCE_EMAIL + " + " + PropertyReader.CONFLUENCE_API_TOKEN + " or " + PropertyReader.CONFLUENCE_LOGIN_PASS_TOKEN);
         }
-        return result("confluence", missing, "Confluence authentication");
+        return result("confluence", missing, isBearer ? "Bearer Confluence authentication" : "Basic Confluence authentication");
     }
 
     private static CheckResult checkFigma(ApplicationConfiguration config) {

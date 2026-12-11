@@ -6,6 +6,7 @@ package com.github.istin.dmtools.atlassian.confluence;
 import com.github.istin.dmtools.atlassian.confluence.model.Attachment;
 import com.github.istin.dmtools.atlassian.confluence.model.Content;
 import com.github.istin.dmtools.atlassian.confluence.model.ContentResult;
+import com.github.istin.dmtools.common.kb.KnowledgeBaseConfig;
 import com.github.istin.dmtools.common.networking.GenericRequest;
 import com.github.istin.dmtools.report.freemarker.GenericReport;
 import freemarker.template.TemplateException;
@@ -37,7 +38,64 @@ public class BasicConfluenceTest {
     @Test
     public void testGetInstance() throws IOException {
         BasicConfluence instance = BasicConfluence.getInstance();
-        assertNotNull(instance);
+        if (BasicConfluence.CONFIG.getPath() == null
+                || BasicConfluence.CONFIG.getAuth() == null || BasicConfluence.CONFIG.getAuth().trim().isEmpty()) {
+            // epam/dm.ai#912: an unconfigured environment must not construct a client that would send "Basic null"
+            assertNull("getInstance() should return null when path or auth token are missing", instance);
+        } else {
+            assertNotNull(instance);
+        }
+    }
+
+    @Test
+    public void testGetInstanceReturnsNullWhenAuthTokenMissing() throws Exception {
+        KnowledgeBaseConfig original = BasicConfluence.CONFIG;
+        try {
+            KnowledgeBaseConfig testConfig = new KnowledgeBaseConfig();
+            testConfig.setPath("https://conf.example.com");
+            testConfig.setType(KnowledgeBaseConfig.Type.CONFLUENCE);
+            BasicConfluence.CONFIG = testConfig;
+            resetSingletonInstance();
+            assertNull("no client should be constructed when the resolved auth token is missing",
+                    BasicConfluence.getInstance());
+
+            testConfig.setAuth("   ");
+            resetSingletonInstance();
+            assertNull("no client should be constructed when the resolved auth token is blank",
+                    BasicConfluence.getInstance());
+        } finally {
+            BasicConfluence.CONFIG = original;
+            resetSingletonInstance();
+        }
+    }
+
+    @Test
+    public void testGetInstanceWiresAuthType() throws Exception {
+        KnowledgeBaseConfig original = BasicConfluence.CONFIG;
+        try {
+            KnowledgeBaseConfig testConfig = new KnowledgeBaseConfig();
+            testConfig.setPath("https://conf.example.com");
+            testConfig.setAuth("raw-token");
+            testConfig.setWorkspace("SPACE");
+            testConfig.setType(KnowledgeBaseConfig.Type.CONFLUENCE);
+            BasicConfluence.CONFIG = testConfig;
+            resetSingletonInstance();
+            BasicConfluence instance = BasicConfluence.getInstance();
+            assertNotNull(instance);
+            // AUTH_TYPE is wired from CONFLUENCE_AUTH_TYPE by the static block (epam/dm.ai#912);
+            // when CONFLUENCE_AUTH_TYPE is unset the client keeps the AtlassianRestClient default "Basic"
+            String expectedAuthType = BasicConfluence.AUTH_TYPE == null ? "Basic" : BasicConfluence.AUTH_TYPE;
+            assertEquals(expectedAuthType, instance.getAuthType());
+        } finally {
+            BasicConfluence.CONFIG = original;
+            resetSingletonInstance();
+        }
+    }
+
+    private static void resetSingletonInstance() throws Exception {
+        java.lang.reflect.Field instanceField = BasicConfluence.class.getDeclaredField("instance");
+        instanceField.setAccessible(true);
+        instanceField.set(null, null);
     }
 
     @Test

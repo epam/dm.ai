@@ -177,14 +177,22 @@ export AI_RETRY_DELAY_STEP="20000"
 - `JENKINS_API_TOKEN`: Jenkins API token for Basic auth
 
 ### Confluence Integration
-- `CONFLUENCE_LOGIN_PASS_TOKEN`: Confluence API Token
+- `CONFLUENCE_API_TOKEN`: Confluence API token
   - How to get: Atlassian Account Settings -> Security -> Create and manage API tokens
+  - With `CONFLUENCE_AUTH_TYPE=Bearer` this must be the raw token (it is sent as-is in the `Authorization: Bearer <token>` header); `CONFLUENCE_EMAIL` is not required
+  - With `CONFLUENCE_AUTH_TYPE=Basic` (default) it is combined with `CONFLUENCE_EMAIL` and automatically base64-encoded as `email:token`
+- `CONFLUENCE_EMAIL`: Confluence account email (required for `Basic`, optional for `Bearer`)
+- `CONFLUENCE_LOGIN_PASS_TOKEN`: Legacy pre-encoded credential — the final `base64(email:token)` string used with `Basic` auth. Takes effect only when the `CONFLUENCE_EMAIL` + `CONFLUENCE_API_TOKEN` pair is incomplete. Under `Bearer`, `CONFLUENCE_LOGIN_PASS_TOKEN` is ignored — set `CONFLUENCE_API_TOKEN`.
 - `CONFLUENCE_BASE_PATH`: Confluence instance URL. For Atlassian granular/scoped
   tokens use the API gateway: `https://api.atlassian.com/ex/confluence/<cloud-id>`
+- `CONFLUENCE_AUTH_TYPE`: Authentication type — `Basic` (default) or `Bearer`
 - `CONFLUENCE_GRAPHQL_PATH`: GraphQL API endpoint
 - `CONFLUENCE_DEFAULT_SPACE`: Default space key
 - `CONFLUENCE_API_VERSION`: `v1` (default) or `v2`. Use `v2` with Atlassian
-  granular/scoped API tokens — legacy v1 content endpoints return 401 under them
+  granular/scoped API tokens for page reads (`confluence_content_by_id`, title
+  lookup, attachments); CQL search (`confluence_search_content_by_text`) and
+  user-profile endpoints remain v1-only and return 401 under scoped tokens
+  (tracked in #592) — set `CONFLUENCE_GRAPHQL_PATH` to route search over GraphQL
 
 ## AI Integration
 
