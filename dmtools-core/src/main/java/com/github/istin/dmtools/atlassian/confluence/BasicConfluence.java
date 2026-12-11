@@ -13,6 +13,7 @@ import com.github.istin.dmtools.report.freemarker.GenericReport;
 import freemarker.template.TemplateException;
 import org.apache.commons.io.FileUtils;
 import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.io.File;
 import java.io.IOException;
@@ -20,31 +21,45 @@ import java.util.List;
 
 public class BasicConfluence extends Confluence {
 
+    private static final Logger logger = LogManager.getLogger(BasicConfluence.class);
 
     public static KnowledgeBaseConfig CONFIG;
+    public static final String AUTH_TYPE;
 
     static {
         PropertyReader propertyReader = new PropertyReader();
         CONFIG = new KnowledgeBaseConfig();
         CONFIG.setPath(propertyReader.getConfluenceBasePath());
+        // Delegate token resolution to the shared PropertyReader logic: it handles Bearer auth
+        // (raw CONFLUENCE_API_TOKEN, no base64), Basic (base64 email:token) and the legacy
+        // CONFLUENCE_LOGIN_PASS_TOKEN property (epam/dm.ai#912).
         CONFIG.setAuth(propertyReader.getConfluenceLoginPassToken());
         CONFIG.setType(KnowledgeBaseConfig.Type.CONFLUENCE);
         CONFIG.setWorkspace(propertyReader.getConfluenceDefaultSpace());
         CONFIG.setGraphQLPath(propertyReader.getConfluenceGraphQLPath());
         CONFIG.setApiVersion(propertyReader.getConfluenceApiVersion());
+        AUTH_TYPE = propertyReader.getConfluenceAuthType();
     }
 
     private static BasicConfluence instance;
 
     public static synchronized BasicConfluence getInstance() throws IOException {
         if (instance == null) {
-            if (!CONFIG.isConfigured()) {
+            if (CONFIG.getPath() == null || CONFIG.getPath().isEmpty()) {
+                logger.debug("Confluence configuration not found. Set CONFLUENCE_BASE_PATH and CONFLUENCE_EMAIL+CONFLUENCE_API_TOKEN (or CONFLUENCE_LOGIN_PASS_TOKEN).");
+                return null;
+            }
+            if (CONFIG.getAuth() == null || CONFIG.getAuth().trim().isEmpty()) {
+                logger.warn("CONFLUENCE_BASE_PATH is set, but authentication token is missing. Set CONFLUENCE_EMAIL+CONFLUENCE_API_TOKEN or CONFLUENCE_LOGIN_PASS_TOKEN.");
                 return null;
             }
             instance = new BasicConfluence(CONFIG.getPath(), CONFIG.getAuth(), CONFIG.getWorkspace());
             instance.setGraphQLPath(CONFIG.getGraphQLPath());
             if (CONFIG.getApiVersion() != null) {
                 instance.setApiVersion(CONFIG.getApiVersion());
+            }
+            if (AUTH_TYPE != null) {
+                instance.setAuthType(AUTH_TYPE);
             }
         }
         return instance;

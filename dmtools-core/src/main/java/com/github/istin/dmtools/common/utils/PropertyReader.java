@@ -809,24 +809,26 @@ public class PropertyReader {
   }
 
   public String getConfluenceLoginPassToken() {
+    String authType = getConfluenceAuthType();
+
+    // Under Bearer auth the credential comes ONLY from CONFLUENCE_API_TOKEN (raw, no base64;
+    // CONFLUENCE_EMAIL not required) — the legacy CONFLUENCE_LOGIN_PASS_TOKEN property is ignored
+    if ("Bearer".equalsIgnoreCase(authType)) {
+      String apiToken = getConfluenceApiToken();
+      return (apiToken == null || apiToken.trim().isEmpty()) ? null : apiToken.trim();
+    }
+
     // Priority 1: Use separate email and API token if both are available
     String email = getConfluenceEmail();
     String apiToken = getConfluenceApiToken();
-    String authType = getConfluenceAuthType();
-    
-    if (email != null && !email.trim().isEmpty() && 
+
+    if (email != null && !email.trim().isEmpty() &&
       apiToken != null && !apiToken.trim().isEmpty()) {
-      
-      // For Bearer auth, use token directly without email combination
-      if ("Bearer".equalsIgnoreCase(authType)) {
-        return apiToken.trim();
-      }
-      
       // For Basic auth (default), combine email:token and base64 encode
       String credentials = email.trim() + ":" + apiToken.trim();
       return Base64.getEncoder().encodeToString(credentials.getBytes());
     }
-    
+
     // Priority 2: Fall back to existing base64-encoded token
     return getValue(CONFLUENCE_LOGIN_PASS_TOKEN);
   }
