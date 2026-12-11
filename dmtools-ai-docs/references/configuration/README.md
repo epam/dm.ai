@@ -29,8 +29,8 @@ Create a `dmtools.env` file in your project directory:
 
 ```bash
 # dmtools.env
-JIRA_BASE_PATH=https://company.atlassian.net
-JIRA_API_TOKEN=your-jira-api-token
+JIRA_BASE_PATH=https://jira.mycompany.com  # Data Center URL — Atlassian Cloud does not accept raw Bearer tokens (use Basic there)
+JIRA_API_TOKEN=your-raw-data-center-pat
 JIRA_AUTH_TYPE=Bearer
 
 # AI Provider (choose one)
@@ -58,7 +58,7 @@ For personal settings that shouldn't be committed:
 ```bash
 # ~/.dmtools/dmtools-local.env
 # Personal tokens and keys
-JIRA_LOGIN_PASS_TOKEN=your_personal_token
+JIRA_LOGIN_PASS_TOKEN=<base64(email:api_token)>  # legacy Basic fallback; under Bearer set JIRA_API_TOKEN instead
 GEMINI_API_KEY=your_personal_key
 ```
 
@@ -106,7 +106,7 @@ This covers commands executed both as Teammate `cliCommands` and via the `cli_ex
 
 | Integration | Required Variables | Optional Variables |
 |-------------|-------------------|-------------------|
-| **Jira** | `JIRA_BASE_PATH`, `JIRA_LOGIN_PASS_TOKEN` | `JIRA_AUTH_TYPE`, `JIRA_FIELDS_MAPPING` |
+| **Jira** | `JIRA_BASE_PATH` + `JIRA_EMAIL`, `JIRA_API_TOKEN` (Basic) · or raw `JIRA_API_TOKEN` (Bearer/DC) · legacy: `JIRA_LOGIN_PASS_TOKEN` | `JIRA_AUTH_TYPE` (default `Basic`), `JIRA_FIELDS_MAPPING` |
 | **Azure DevOps** | `ADO_BASE_PATH`, `ADO_PAT`, `ADO_PROJECT` | `ADO_AREA_PATH`, `ADO_ITERATION_PATH` |
 | **Figma** | `FIGMA_ACCESS_TOKEN` | `FIGMA_FILE_KEY` |
 | **Confluence** | `CONFLUENCE_BASE_PATH`, `CONFLUENCE_LOGIN_PASS_TOKEN` | `CONFLUENCE_DEFAULT_SPACE`, `CONFLUENCE_GRAPHQL_PATH`, `CONFLUENCE_API_VERSION` |
@@ -157,8 +157,8 @@ GEMINI_API_KEY=YOUR_GEMINI_API_KEY_HERE
 ```bash
 # dmtools.env - Complete development setup
 # Jira Configuration
-JIRA_BASE_PATH=https://mycompany.atlassian.net
-JIRA_API_TOKEN=YOUR_JIRA_API_TOKEN_HERE
+JIRA_BASE_PATH=https://jira.mycompany.com  # Data Center URL — Atlassian Cloud does not accept raw Bearer tokens (use Basic there)
+JIRA_API_TOKEN=YOUR_RAW_DATA_CENTER_PAT
 JIRA_AUTH_TYPE=Bearer
 JIRA_FIELDS_MAPPING=customfield_10001:StoryPoints,customfield_10002:Epic
 
@@ -202,8 +202,10 @@ PROMPT_CHUNK_MAX_SINGLE_FILE_SIZE_MB=4
 ```yaml
 # .github/workflows/dmtools.yml
 env:
-  JIRA_BASE_PATH: ${{ secrets.JIRA_BASE_PATH }}
-  JIRA_LOGIN_PASS_TOKEN: ${{ secrets.JIRA_TOKEN }}
+  JIRA_BASE_PATH: ${{ vars.JIRA_BASE_PATH }}
+  JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+  JIRA_API_TOKEN: ${{ secrets.JIRA_TOKEN }}  # raw token (Bearer: DC PAT / OAuth; Basic: combined with JIRA_EMAIL)
+  JIRA_AUTH_TYPE: ${{ vars.JIRA_AUTH_TYPE }}
   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 ```
 
@@ -219,15 +221,17 @@ dmtools-local.env
 .env*
 ```
 
-### 2. Use Base64 Encoding for Jira
+### 2. Encode Jira credentials correctly (Basic only)
 
 ```bash
-# Encode credentials
+# Basic: encode email:api_token (encoding is not security — it is the required credential format)
 echo -n "email@company.com:api_token" | base64
 # Output: <your-base64-encoded-email:api-token>
 
-# Set in configuration
+# Set in configuration (legacy var)
 JIRA_LOGIN_PASS_TOKEN=<your-base64-encoded-email:api-token>
+
+# Bearer (Data Center): no encoding — put the raw PAT in JIRA_API_TOKEN with JIRA_AUTH_TYPE=Bearer
 ```
 
 ### 3. Rotate Tokens Regularly
@@ -321,7 +325,7 @@ JIRA_LOGIN_PASS_TOKEN=...
 GEMINI_API_KEY=...  # Or other AI provider
 
 # Optional for enhanced features
-JIRA_XRAY_CLIENT_ID=...  # For Xray integration
+XRAY_CLIENT_ID=...  # For Xray integration
 CONFLUENCE_BASE_PATH=...  # For documentation
 ```
 
@@ -366,7 +370,7 @@ Common configuration issues:
 
 | Issue | Solution |
 |-------|----------|
-| "Authentication failed" | Check token encoding, especially for Jira base64 |
+| "Authentication failed" | Jira: Basic needs base64(email:token); Bearer needs the raw token — switching to Basic requires JIRA_EMAIL + JIRA_API_TOKEN |
 | "API rate limit" | Add delays or use different API keys |
 | "Connection refused" | Verify BASE_PATH URLs and network access |
 | "Invalid API key" | Regenerate token from provider dashboard |

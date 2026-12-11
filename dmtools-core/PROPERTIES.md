@@ -14,7 +14,7 @@ SOURCE_GITHUB_BRANCH=main
 SOURCE_GITHUB_BASE_PATH=https://api.github.com
 
 # Issue Tracking
-JIRA_BASE_PATH=https://your-company.atlassian.net
+JIRA_BASE_PATH=https://jira.mycompany.com  # Data Center URL for Bearer; Atlassian Cloud does not accept raw Bearer tokens
 JIRA_API_TOKEN=${JIRA_TOKEN}
 JIRA_AUTH_TYPE=Bearer
 JIRA_WAIT_BEFORE_PERFORM=true
@@ -60,6 +60,7 @@ SOURCE_GITHUB_BASE_PATH=${GITHUB_BASE_PATH}
 JIRA_BASE_PATH=${JIRA_BASE_PATH}
 JIRA_API_TOKEN=${JIRA_TOKEN}
 JIRA_AUTH_TYPE=Bearer
+# Bearer requires a Data Center URL + raw PAT — Atlassian Cloud does not accept raw Bearer tokens (use Basic there).
 JIRA_WAIT_BEFORE_PERFORM=true
 JIRA_LOGGING_ENABLED=false
 JIRA_CLEAR_CACHE=false
