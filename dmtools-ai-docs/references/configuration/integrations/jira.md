@@ -56,13 +56,13 @@ JIRA_AUTH_TYPE=Bearer
 | `JIRA_BASE_PATH` | Your Jira instance URL | `https://company.atlassian.net` |
 | `JIRA_API_TOKEN` | Raw Jira API token. With `JIRA_AUTH_TYPE=Bearer` it is sent as-is (`Authorization: Bearer <token>`, no `JIRA_EMAIL` needed); with `Basic` it is combined with `JIRA_EMAIL` and auto base64-encoded | `ATATT3xFfGF0...` |
 | `JIRA_EMAIL` | Account email — required for `Basic`, not required for `Bearer` | `your.email@company.com` |
-| `JIRA_LOGIN_PASS_TOKEN` | Legacy pre-encoded credential: `base64(email:token)` for `Basic`, or the raw token for `Bearer`. Used when `JIRA_API_TOKEN` is not set. Under `Bearer` it must be the RAW PAT too — a base64 value here is sent as-is and rejected with 401 | `base64(email:token)` |
+| `JIRA_LOGIN_PASS_TOKEN` | Legacy pre-encoded credential — the final `base64(email:token)` string used with `Basic` auth (e.g. from `echo -n "email:token" | base64`). Fallback when the `JIRA_EMAIL` + `JIRA_API_TOKEN` pair is incomplete. Not intended for `Bearer` — set `JIRA_API_TOKEN` instead | `base64(email:token)` |
 
 ### Optional Variables
 
 | Variable | Description | Example | Default |
 |----------|-------------|---------|---------|
-| `JIRA_AUTH_TYPE` | Authentication method — `Bearer` sends the token raw (raw PAT in `JIRA_API_TOKEN`/`JIRA_LOGIN_PASS_TOKEN`), `Basic` sends base64(`email:token`) | `Basic` or `Bearer` | `Basic` |
+| `JIRA_AUTH_TYPE` | Authentication method — `Bearer` sends the raw token from `JIRA_API_TOKEN`, `Basic` sends base64(`email:token`) | `Basic` or `Bearer` | `Basic` |
 | `JIRA_CLOUD` | Set to any value to use cloud-specific APIs | `true` | Not set |
 | `JIRA_FIELDS_MAPPING` | Custom field mappings | `customfield_10001:StoryPoints` | None |
 | `JIRA_DEFAULT_PROJECT` | Default project key | `PROJ` | None |

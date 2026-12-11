@@ -165,7 +165,7 @@ export AI_RETRY_DELAY_STEP="20000"
   - With `JIRA_AUTH_TYPE=Bearer` this must be the raw token (it is sent as-is in the `Authorization: Bearer <token>` header); `JIRA_EMAIL` is not required
   - With `JIRA_AUTH_TYPE=Basic` (default) it is combined with `JIRA_EMAIL` and automatically base64-encoded as `email:token`
 - `JIRA_EMAIL`: JIRA account email (required for `Basic`, optional for `Bearer`)
-- `JIRA_LOGIN_PASS_TOKEN`: Legacy pre-encoded credential (`base64(email:token)` for `Basic`, or the raw token for `Bearer`); takes effect when `JIRA_API_TOKEN` is not set. Under `Bearer` it must also hold the RAW token — a base64 value here is sent as-is in the `Authorization: Bearer` header and rejected with 401
+- `JIRA_LOGIN_PASS_TOKEN`: Legacy pre-encoded credential — the final `base64(email:token)` string used with `Basic` auth. Takes effect only when the `JIRA_EMAIL` + `JIRA_API_TOKEN` pair is incomplete. Not intended for `Bearer` — set `JIRA_API_TOKEN` instead.
 - `JIRA_BASE_PATH`: JIRA instance URL
 - `JIRA_AUTH_TYPE`: Authentication type — `Basic` (default) or `Bearer`
 - `JIRA_WAIT_BEFORE_PERFORM`: Boolean flag for request throttling
