@@ -84,17 +84,26 @@ public class InMemoryConfiguration implements ApplicationConfiguration {
     
     @Override
     public String getJiraLoginPassToken() {
+        String authType = getJiraAuthType();
+
+        // Under Bearer auth the credential comes ONLY from JIRA_API_TOKEN (raw, no base64;
+        // JIRA_EMAIL not required) — the legacy JIRA_LOGIN_PASS_TOKEN property is ignored
+        if ("Bearer".equalsIgnoreCase(authType)) {
+            String apiToken = getJiraApiToken();
+            return (apiToken == null || apiToken.trim().isEmpty()) ? null : apiToken.trim();
+        }
+
         // Priority 1: Use separate email and API token if both are available
         String email = getJiraEmail();
         String apiToken = getJiraApiToken();
-        
-        if (email != null && !email.trim().isEmpty() && 
+
+        if (email != null && !email.trim().isEmpty() &&
             apiToken != null && !apiToken.trim().isEmpty()) {
             // Automatically combine email:token and base64 encode
             String credentials = email.trim() + ":" + apiToken.trim();
             return java.util.Base64.getEncoder().encodeToString(credentials.getBytes());
         }
-        
+
         // Priority 2: Fall back to existing base64-encoded token
         return getValue(PropertyReader.JIRA_LOGIN_PASS_TOKEN);
     }

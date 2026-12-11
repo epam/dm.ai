@@ -73,12 +73,18 @@ public class ConfigDoctor {
     private static CheckResult checkJira(ApplicationConfiguration config) {
         List<String> missing = new ArrayList<>();
         if (isBlank(config.getJiraBasePath())) missing.add(PropertyReader.JIRA_BASE_PATH);
-        boolean hasBasicAuth = !isBlank(config.getJiraEmail()) && !isBlank(config.getJiraApiToken());
+        boolean isBearer = "Bearer".equalsIgnoreCase(config.getJiraAuthType());
+        boolean hasApiToken = !isBlank(config.getJiraApiToken());
+        boolean hasBasicAuth = !isBlank(config.getJiraEmail()) && hasApiToken;
         boolean hasLoginPassToken = !isBlank(config.getJiraLoginPassToken());
-        if (!hasBasicAuth && !hasLoginPassToken) {
+        if (isBearer) {
+            // Under Bearer auth the credential comes ONLY from JIRA_API_TOKEN; the legacy
+            // JIRA_LOGIN_PASS_TOKEN property is ignored (epam/dm.ai#910)
+            if (!hasApiToken) missing.add(PropertyReader.JIRA_API_TOKEN);
+        } else if (!hasBasicAuth && !hasLoginPassToken) {
             missing.add(PropertyReader.JIRA_EMAIL + " + " + PropertyReader.JIRA_API_TOKEN + " or " + PropertyReader.JIRA_LOGIN_PASS_TOKEN);
         }
-        return result("jira", missing, "Basic Jira authentication");
+        return result("jira", missing, isBearer ? "Bearer Jira authentication" : "Basic Jira authentication");
     }
 
     private static CheckResult checkConfluence(ApplicationConfiguration config) {

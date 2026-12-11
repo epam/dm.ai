@@ -14,8 +14,8 @@ SOURCE_GITHUB_BRANCH=main
 SOURCE_GITHUB_BASE_PATH=https://api.github.com
 
 # Issue Tracking
-JIRA_BASE_PATH=https://your-company.atlassian.net
-JIRA_LOGIN_PASS_TOKEN=base64(${account:JIRA_TOKEN})
+JIRA_BASE_PATH=https://jira.mycompany.com  # Data Center URL for Bearer; Atlassian Cloud does not accept raw Bearer tokens
+JIRA_API_TOKEN=${JIRA_TOKEN}
 JIRA_AUTH_TYPE=Bearer
 JIRA_WAIT_BEFORE_PERFORM=true
 JIRA_LOGGING_ENABLED=true
@@ -58,8 +58,9 @@ SOURCE_GITHUB_BASE_PATH=${GITHUB_BASE_PATH}
 
 # Issue Tracking
 JIRA_BASE_PATH=${JIRA_BASE_PATH}
-JIRA_LOGIN_PASS_TOKEN=${JIRA_TOKEN}
+JIRA_API_TOKEN=${JIRA_TOKEN}
 JIRA_AUTH_TYPE=Bearer
+# Bearer requires a Data Center URL + raw PAT — Atlassian Cloud does not accept raw Bearer tokens (use Basic there).
 JIRA_WAIT_BEFORE_PERFORM=true
 JIRA_LOGGING_ENABLED=false
 JIRA_CLEAR_CACHE=false
@@ -160,10 +161,14 @@ export AI_RETRY_DELAY_STEP="20000"
 ## Issue Tracking Integration
 
 ### JIRA Integration
-- `JIRA_LOGIN_PASS_TOKEN`: JIRA API Token
+- `JIRA_API_TOKEN`: JIRA API token
   - How to get: Atlassian Account Settings -> Security -> Create and manage API tokens
+  - With `JIRA_AUTH_TYPE=Bearer` this must be the raw token (it is sent as-is in the `Authorization: Bearer <token>` header); `JIRA_EMAIL` is not required
+  - With `JIRA_AUTH_TYPE=Basic` (default) it is combined with `JIRA_EMAIL` and automatically base64-encoded as `email:token`
+- `JIRA_EMAIL`: JIRA account email (required for `Basic`, optional for `Bearer`)
+- `JIRA_LOGIN_PASS_TOKEN`: Legacy pre-encoded credential — the final `base64(email:token)` string used with `Basic` auth. Takes effect only when the `JIRA_EMAIL` + `JIRA_API_TOKEN` pair is incomplete. Not intended for `Bearer` — set `JIRA_API_TOKEN` instead.
 - `JIRA_BASE_PATH`: JIRA instance URL
-- `JIRA_AUTH_TYPE`: Authentication type (e.g., "Bearer")
+- `JIRA_AUTH_TYPE`: Authentication type — `Basic` (default) or `Bearer`
 - `JIRA_WAIT_BEFORE_PERFORM`: Boolean flag for request throttling
 - `JIRA_LOGGING_ENABLED`: Boolean flag for request logging
 - `JIRA_CLEAR_CACHE`: Boolean flag for cache management

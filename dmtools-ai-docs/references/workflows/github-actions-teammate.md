@@ -115,6 +115,8 @@ jobs:
         JIRA_TRANSFORM_CUSTOM_FIELDS_TO_NAMES: ${{ vars.JIRA_TRANSFORM_CUSTOM_FIELDS_TO_NAMES }}
 
         # Confluence Configuration
+        # NOTE: these reuse the Jira secrets — set separate secrets here if your Confluence
+        # account/token differs from the Jira one (e.g. separate DC/Cloud instances).
         CONFLUENCE_EMAIL: ${{ secrets.JIRA_EMAIL }}
         CONFLUENCE_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
         CONFLUENCE_BASE_PATH: ${{ vars.CONFLUENCE_BASE_PATH }}
@@ -296,7 +298,7 @@ The workflow caches the DMtools installation to speed up subsequent runs:
   uses: actions/cache@v4
   with:
     path: ~/.dmtools
-    key: dmtools-v1.7.127-${{ runner.os }}
+    key: dmtools-release-latest-${{ runner.os }}
 ```
 
 ### 2. Concurrency Control
