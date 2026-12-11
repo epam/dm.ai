@@ -30,7 +30,7 @@ Create a `dmtools.env` file in your project directory:
 ```bash
 # dmtools.env
 JIRA_BASE_PATH=https://company.atlassian.net
-JIRA_LOGIN_PASS_TOKEN=base64_encoded_credentials
+JIRA_API_TOKEN=your-jira-api-token
 JIRA_AUTH_TYPE=Bearer
 
 # AI Provider (choose one)
@@ -158,7 +158,7 @@ GEMINI_API_KEY=YOUR_GEMINI_API_KEY_HERE
 # dmtools.env - Complete development setup
 # Jira Configuration
 JIRA_BASE_PATH=https://mycompany.atlassian.net
-JIRA_LOGIN_PASS_TOKEN=<your-base64-encoded-email:api-token>
+JIRA_API_TOKEN=YOUR_JIRA_API_TOKEN_HERE
 JIRA_AUTH_TYPE=Bearer
 JIRA_FIELDS_MAPPING=customfield_10001:StoryPoints,customfield_10002:Epic
 

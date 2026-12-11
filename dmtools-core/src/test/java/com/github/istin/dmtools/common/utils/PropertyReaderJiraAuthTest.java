@@ -88,6 +88,62 @@ public class PropertyReaderJiraAuthTest {
     }
 
     @Test
+    public void testBearerAuth_EmailAndApiToken_ReturnsRawToken() {
+        // Given: Bearer auth type with separate email and API token (epam/dm.ai#910)
+        propertyReader.setTestProperty("JIRA_AUTH_TYPE", "Bearer");
+        propertyReader.setTestProperty("JIRA_EMAIL", "john.doe@company.com");
+        propertyReader.setTestProperty("JIRA_API_TOKEN", "ATT123456789");
+
+        // When: getting the login pass token
+        String result = propertyReader.getJiraLoginPassToken();
+
+        // Then: should return the raw API token, not base64(email:token)
+        assertEquals("Bearer auth should return the raw API token", "ATT123456789", result);
+    }
+
+    @Test
+    public void testBearerAuth_TokenOnly_ReturnsRawToken() {
+        // Given: Bearer auth type with only the API token (no email — email is not required)
+        propertyReader.setTestProperty("JIRA_AUTH_TYPE", "Bearer");
+        propertyReader.setTestProperty("JIRA_API_TOKEN", "  ATT123456789  ");
+
+        // When: getting the login pass token
+        String result = propertyReader.getJiraLoginPassToken();
+
+        // Then: should return the raw trimmed token
+        assertEquals("Bearer auth should return the raw token even without email", "ATT123456789", result);
+    }
+
+    @Test
+    public void testBearerAuth_AuthTypeCaseInsensitive() {
+        // Given: lowercase / uppercase variants of the Bearer auth type
+        propertyReader.setTestProperty("JIRA_AUTH_TYPE", "bEaReR");
+        propertyReader.setTestProperty("JIRA_API_TOKEN", "ATT123456789");
+
+        // When: getting the login pass token
+        String result = propertyReader.getJiraLoginPassToken();
+
+        // Then: should still return the raw API token
+        assertEquals("Bearer matching should be case-insensitive", "ATT123456789", result);
+    }
+
+    @Test
+    public void testBasicAuth_EmailAndApiToken_ReturnsBase64() {
+        // Given: explicit Basic auth type with separate email and API token
+        propertyReader.setTestProperty("JIRA_AUTH_TYPE", "Basic");
+        propertyReader.setTestProperty("JIRA_EMAIL", "john.doe@company.com");
+        propertyReader.setTestProperty("JIRA_API_TOKEN", "ATT123456789");
+
+        // When: getting the login pass token
+        String result = propertyReader.getJiraLoginPassToken();
+
+        // Then: should still auto-encode email:token to base64 (regression guard)
+        String expectedCredentials = "john.doe@company.com:ATT123456789";
+        String expectedEncoded = Base64.getEncoder().encodeToString(expectedCredentials.getBytes());
+        assertEquals("Basic auth should keep base64(email:token)", expectedEncoded, result);
+    }
+
+    @Test
     public void testLegacyAuthentication_Base64Token() {
         // Given: only legacy base64 token is provided
         String legacyToken = "bGVnYWN5VG9rZW46cGFzc3dvcmQ="; // base64("legacyToken:password")

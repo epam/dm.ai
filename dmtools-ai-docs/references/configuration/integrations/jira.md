@@ -15,7 +15,9 @@ If you only need the Jira-focused AI assistant package, install `/dmtools-jira` 
 3. Give it a descriptive name: "DMtools Integration"
 4. Copy the token immediately (shown only once)
 
-### Step 2: Encode Credentials
+### Step 2: Encode Credentials (Basic authentication only)
+
+> Skip this step for **Bearer** authentication — the token is used as-is, no encoding needed.
 
 ```bash
 # Format: email:token
@@ -30,10 +32,19 @@ echo -n "your.email@company.com:ATATT3xFfGF0..." | base64
 Add to your `dmtools.env`:
 
 ```bash
-# Jira Configuration
+# Jira Configuration (Basic — Atlassian Cloud email + API token)
 JIRA_BASE_PATH=https://yourcompany.atlassian.net
 JIRA_LOGIN_PASS_TOKEN=eW91ci5lbWFpbEBjb21wYW55LmNvbTpBVEFUVDN4RmZHRjA...
 JIRA_AUTH_TYPE=Basic
+```
+
+**Bearer authentication** (e.g. a raw Data Center personal access token) — no base64 encoding and no `JIRA_EMAIL` required:
+
+```bash
+# Jira Configuration (Bearer — raw API token)
+JIRA_BASE_PATH=https://yourcompany.atlassian.net
+JIRA_API_TOKEN=ATATT3xFfGF0...
+JIRA_AUTH_TYPE=Bearer
 ```
 
 ## 🔧 Configuration Variables
@@ -43,13 +54,15 @@ JIRA_AUTH_TYPE=Basic
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `JIRA_BASE_PATH` | Your Jira instance URL | `https://company.atlassian.net` |
-| `JIRA_LOGIN_PASS_TOKEN` | Base64 encoded email:token | `base64(email:token)` |
+| `JIRA_API_TOKEN` | Raw Jira API token. With `JIRA_AUTH_TYPE=Bearer` it is sent as-is (`Authorization: Bearer <token>`, no `JIRA_EMAIL` needed); with `Basic` it is combined with `JIRA_EMAIL` and auto base64-encoded | `ATATT3xFfGF0...` |
+| `JIRA_EMAIL` | Account email — required for `Basic`, not required for `Bearer` | `your.email@company.com` |
+| `JIRA_LOGIN_PASS_TOKEN` | Legacy pre-encoded credential: `base64(email:token)` for `Basic`, or the raw token for `Bearer`. Used when `JIRA_API_TOKEN` is not set. Under `Bearer` it must be the RAW PAT too — a base64 value here is sent as-is and rejected with 401 | `base64(email:token)` |
 
 ### Optional Variables
 
 | Variable | Description | Example | Default |
 |----------|-------------|---------|---------|
-| `JIRA_AUTH_TYPE` | Authentication method | `Basic` or `Bearer` | `Basic` |
+| `JIRA_AUTH_TYPE` | Authentication method — `Bearer` sends the token raw (raw PAT in `JIRA_API_TOKEN`/`JIRA_LOGIN_PASS_TOKEN`), `Basic` sends base64(`email:token`) | `Basic` or `Bearer` | `Basic` |
 | `JIRA_CLOUD` | Set to any value to use cloud-specific APIs | `true` | Not set |
 | `JIRA_FIELDS_MAPPING` | Custom field mappings | `customfield_10001:StoryPoints` | None |
 | `JIRA_DEFAULT_PROJECT` | Default project key | `PROJ` | None |
@@ -309,6 +322,10 @@ echo -n "your.email@company.com:token" | base64
 
 # Try Basic auth:
 JIRA_AUTH_TYPE=Basic dmtools jira_get_ticket PROJ-1
+
+# Using Bearer auth? JIRA_API_TOKEN must be the RAW token (never base64-encoded):
+# JIRA_AUTH_TYPE=Bearer + JIRA_API_TOKEN=<raw PAT>  (JIRA_EMAIL not required)
+# A base64 value sent as a Bearer credential is rejected by the server.
 ```
 
 ### SSL Certificate Issues
