@@ -5,17 +5,19 @@ package com.github.istin.dmtools.microsoft.ado.model;
 
 import com.github.istin.dmtools.common.model.IComment;
 import com.github.istin.dmtools.common.model.IUser;
+import com.github.istin.dmtools.common.model.ToText;
 import com.github.istin.dmtools.common.model.JSONModel;
 import com.github.istin.dmtools.common.utils.DateUtils;
 import org.json.JSONException;
 import org.json.JSONObject;
+import java.io.IOException;
 
 import java.util.Date;
 
 /**
  * Represents an Azure DevOps work item comment.
  */
-public class WorkItemComment extends JSONModel implements IComment {
+public class WorkItemComment extends JSONModel implements IComment, ToText {
 
     public WorkItemComment() {
     }
@@ -54,6 +56,36 @@ public class WorkItemComment extends JSONModel implements IComment {
             return DateUtils.smartParseDate(createdDate);
         }
         return null;
+    }
+
+    @Override
+    public String toText() throws IOException {
+        StringBuilder sb = new StringBuilder();
+        IUser author = getAuthor();
+        if (author != null) {
+            String fullName = author.getFullName();
+            String emailAddress = author.getEmailAddress();
+            if ((fullName != null && !fullName.isEmpty()) || (emailAddress != null && !emailAddress.isEmpty())) {
+                sb.append("author: ");
+                if (fullName != null && !fullName.isEmpty()) {
+                    sb.append(fullName);
+                }
+                if (emailAddress != null && !emailAddress.isEmpty()) {
+                    if (fullName != null && !fullName.isEmpty()) {
+                        sb.append(" ");
+                    }
+                    sb.append(emailAddress);
+                }
+                sb.append("\n");
+            }
+        }
+        String createdDate = getString("createdDate");
+        if (createdDate != null && !createdDate.isEmpty()) {
+            sb.append("Created:").append(createdDate).append("\n");
+        }
+        String body = getBody();
+        sb.append("-\n").append(body != null ? body : "").append("\n-\n");
+        return sb.toString();
     }
 
     /**
