@@ -349,6 +349,20 @@ CONFLUENCE_SPACE_KEY=DOCS
 GEMINI_API_KEY=...
 ```
 
+### Private Agent Pack Registry Setup (`<agent>@latest`)
+
+```bash
+# Private GitHub Releases (no local HTTP server or gh release download needed)
+DMTOOLS_PACK_REGISTRY=https://github.com/your-org/your-private-agents/releases/latest/download
+# Or shorthand: DMTOOLS_PACK_REGISTRY=github://your-org/your-private-agents
+DMTOOLS_PACK_REGISTRY_TOKEN=ghp_...  # Falls back to SOURCE_GITHUB_TOKEN / GH_TOKEN / GITHUB_TOKEN for GitHub URLs
+
+# Private Artifactory / JFrog / GitLab Package Registry
+# DMTOOLS_PACK_REGISTRY=https://artifactory.yourcompany.example/artifactory/agent-packs
+# DMTOOLS_PACK_REGISTRY_AUTH_SCHEME=Bearer   # Default: Bearer (use raw/none to send token as-is)
+# DMTOOLS_PACK_REGISTRY_HEADERS={"X-JFrog-Art-Api":"...","Custom-Header":"..."}
+```
+
 ## 🚀 Next Steps
 
 1. **Choose your integrations** - Start with Jira and one AI provider

@@ -43,7 +43,7 @@ public final class JsEnvPolicy {
     private static final Set<String> SECRET_WORDS = Set.of(
             "TOKEN", "TOKENS", "PAT", "KEY", "KEYS", "SECRET", "SECRETS", "PASSWORD", "PASSWORDS", "PASSWD", "PASS",
             "CREDENTIAL", "CREDENTIALS", "AUTH", "AUTHORIZATION", "LOGIN", "PRIVATE", "CERT", "CERTIFICATE",
-            "SIGNATURE", "COOKIE", "COOKIES", "SESSION", "BEARER", "PASSPHRASE", "APIKEY");
+            "SIGNATURE", "COOKIE", "COOKIES", "SESSION", "BEARER", "PASSPHRASE", "APIKEY", "HEADERS");
 
     private static volatile Set<String> defaults;
 
