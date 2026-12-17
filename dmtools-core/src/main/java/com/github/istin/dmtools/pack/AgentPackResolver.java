@@ -3,10 +3,6 @@
 
 package com.github.istin.dmtools.pack;
 
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
-import okhttp3.ResponseBody;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.apache.logging.log4j.LogManager;
@@ -15,7 +11,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -31,7 +26,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -80,13 +75,6 @@ public class AgentPackResolver {
     private static final Pattern REGISTRY_REF =
             Pattern.compile("^([A-Za-z0-9_-]+)@(latest|[A-Za-z0-9][A-Za-z0-9._-]*)$");
 
-    /**
-     * Matches a GitHub/local release download URL so a 404 on a pinned pack
-     * version can fall back to earlier releases via {@code /repos/{owner}/{repo}/releases}.
-     */
-    private static final Pattern GITHUB_RELEASE_ASSET_URL = Pattern.compile(
-            "^(https?://[^/]+)/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/releases/download/([^/]+)/([A-Za-z0-9._-]+\\.zip)$");
-
     /** Allowed charset for manifest {@code agent}/{@code version} / catalog versions. */
     private static final Pattern SAFE_SEGMENT = Pattern.compile("^[A-Za-z0-9._-]+$");
 
@@ -116,7 +104,7 @@ public class AgentPackResolver {
     }
 
     private final Path packsRoot;
-    private final OkHttpClient httpClient;
+    private final PackRegistryHttp registryHttp;
 
     /**
      * The configured registry base URL (env {@code DMTOOLS_PACK_REGISTRY}), lazily
@@ -144,20 +132,22 @@ public class AgentPackResolver {
      *                        the registry hermetically
      */
     public AgentPackResolver(Path packsRoot, String registryBaseUrl) {
+        this(packsRoot, registryBaseUrl, null);
+    }
+
+    /**
+     * Creates a resolver with explicit cache root, registry URL, and property lookup
+     * seam (for hermetic testing of {@code DMTOOLS_PACK_REGISTRY_TOKEN} /
+     * {@code DMTOOLS_PACK_REGISTRY_HEADERS} / {@code DMTOOLS_PACK_REGISTRY_AUTH_SCHEME}).
+     */
+    public AgentPackResolver(Path packsRoot, String registryBaseUrl, Function<String, String> propLookup) {
         this.packsRoot = (packsRoot != null
                 ? packsRoot
                 : Paths.get(System.getProperty("user.home"), ".dmtools", "packs"))
                 .toAbsolutePath().normalize();
         this.registryBaseUrl = registryBaseUrl;
         this.registryLookedUp = registryBaseUrl != null;
-        // Redirects are followed on every fetch (GitHub-Releases registry bases
-        // 302 to a signed CDN URL). Budgets mirror the Dart sync client.
-        this.httpClient = new OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .followSslRedirects(true)
-                .build();
+        this.registryHttp = new PackRegistryHttp(propLookup);
     }
 
     // ------------------------------------------------------------------
@@ -273,13 +263,9 @@ public class AgentPackResolver {
     private String registry() {
         if (!registryLookedUp) {
             registryLookedUp = true;
-            registryBaseUrl = System.getenv(ENV_PACK_REGISTRY);
+            registryBaseUrl = registryHttp.lookup(ENV_PACK_REGISTRY);
         }
-        String url = registryBaseUrl == null ? null : registryBaseUrl.trim();
-        if (url == null || url.isEmpty()) {
-            return null;
-        }
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+        return PackRegistryHttp.normalizeRegistryBase(registryBaseUrl);
     }
 
     /**
@@ -319,7 +305,7 @@ public class AgentPackResolver {
     private JSONObject fetchCatalog(String catalogUrl) {
         // Redirects are followed: GitHub-Releases registry bases 302 to a signed
         // CDN URL (Java parity: the resolver follows redirects on every fetch).
-        HttpResult response = httpGet(catalogUrl, null);
+        PackRegistryHttp.HttpResult response = registryHttp.fetchAsset(catalogUrl, registry(), null);
         if (response.statusCode != 200) {
             throw new AgentPackException("Failed to read registry catalog: HTTP "
                     + response.statusCode + " for " + catalogUrl);
@@ -396,91 +382,45 @@ public class AgentPackResolver {
     }
 
     private Path download(String url, String githubToken) throws IOException {
+        String configuredRegistry = registry();
         String effectiveUrl = url;
-        HttpResult response = httpGet(effectiveUrl, githubToken);
+        PackRegistryHttp.HttpResult response = registryHttp.fetchAsset(effectiveUrl, configuredRegistry, githubToken);
+        boolean fromEarlierRelease = false;
         if (response.statusCode == 404) {
-            String fallbackUrl = findAssetInEarlierReleases(effectiveUrl, githubToken);
-            if (fallbackUrl != null) {
-                HttpResult fallbackResp = httpGet(fallbackUrl, githubToken);
-                if (fallbackResp.statusCode == 200) {
-                    System.err.println("Resolved pinned pack asset from earlier release -> " + fallbackUrl);
-                    effectiveUrl = fallbackUrl;
-                    response = fallbackResp;
-                }
+            PackRegistryHttp.HttpResult fallbackResp =
+                    registryHttp.fetchFromEarlierGitHubReleases(effectiveUrl, configuredRegistry, githubToken);
+            if (fallbackResp != null && fallbackResp.statusCode == 200) {
+                response = fallbackResp;
+                fromEarlierRelease = true;
             }
         }
         if (response.statusCode != 200) {
             throw new AgentPackException("Failed to download pack: HTTP "
-                    + response.statusCode + " for " + url);
+                    + response.statusCode + " for " + PackRegistryHttp.safeUrlForLog(url));
         }
         Path tmp = Files.createTempFile("dmtools-pack-", ".zip");
         Files.write(tmp, response.body);
-        verifyDownloadedSha256(tmp, effectiveUrl, githubToken);
+        verifyDownloadedSha256(tmp, effectiveUrl, configuredRegistry, githubToken, fromEarlierRelease);
         return tmp;
     }
 
-    /**
-     * Searches earlier GitHub releases ({@code /repos/{owner}/{repo}/releases})
-     * when a pinned pack asset 404s in the current release (gh-1325 / gh-1283).
-     */
-    private String findAssetInEarlierReleases(String url, String githubToken) {
-        Matcher m = GITHUB_RELEASE_ASSET_URL.matcher(url);
-        if (!m.matches()) {
-            return null;
-        }
-        String origin = m.group(1);
-        String owner = m.group(2);
-        String repo = m.group(3);
-        String assetName = m.group(5);
-        String apiBase = "https://github.com".equalsIgnoreCase(origin)
-                ? "https://api.github.com"
-                : origin;
-        for (int page = 1; page <= 3; page++) {
-            String apiUrl = apiBase + "/repos/" + owner + "/" + repo
-                    + "/releases?per_page=100&page=" + page;
-            HttpResult res = httpGetJson(apiUrl, githubToken);
-            if (res.statusCode != 200) {
-                return null;
-            }
-            try {
-                JSONArray releases = new JSONArray(new String(res.body, StandardCharsets.UTF_8));
-                if (releases.isEmpty()) {
-                    return null;
-                }
-                for (int i = 0; i < releases.length(); i++) {
-                    JSONObject rel = releases.optJSONObject(i);
-                    if (rel == null) continue;
-                    String tag = rel.optString("tag_name", "");
-                    JSONArray assets = rel.optJSONArray("assets");
-                    if (assets == null) continue;
-                    for (int j = 0; j < assets.length(); j++) {
-                        JSONObject a = assets.optJSONObject(j);
-                        if (a != null && assetName.equals(a.optString("name", ""))) {
-                            String dl = a.optString("browser_download_url", "");
-                            if (!dl.isEmpty()) {
-                                return dl;
-                            }
-                            if (!tag.isEmpty()) {
-                                return origin + "/" + owner + "/" + repo + "/releases/download/" + tag + "/" + assetName;
-                            }
-                        }
-                    }
-                }
-            } catch (Exception ignored) {
-                return null;
-            }
-        }
-        return null;
-    }
-
     /** Verifies the downloaded zip against the sibling {@code .sha256} asset. */
-    private void verifyDownloadedSha256(Path zipFile, String zipUrl, String githubToken) throws IOException {
-        HttpResult response = httpGet(zipUrl + ".sha256", githubToken);
+    private void verifyDownloadedSha256(Path zipFile, String zipUrl, String configuredRegistry,
+                                        String githubToken, boolean fromEarlierRelease) throws IOException {
+        String shaUrl = zipUrl + ".sha256";
+        PackRegistryHttp.HttpResult response = registryHttp.fetchAsset(shaUrl, configuredRegistry, githubToken);
+        if (response.statusCode == 404 && fromEarlierRelease) {
+            PackRegistryHttp.HttpResult earlier =
+                    registryHttp.fetchFromEarlierGitHubReleases(shaUrl, configuredRegistry, githubToken, false);
+            if (earlier != null) {
+                response = earlier;
+            }
+        }
         if (response.statusCode != 200) {
             // A missing sidecar means "no checksum published" — verification is
             // skipped, not failed, but the skip is announced loudly so it shows
             // up in run logs.
-            System.err.println("WARNING: no .sha256 checksum asset for " + zipUrl
+            System.err.println("WARNING: no .sha256 checksum asset for " + PackRegistryHttp.safeUrlForLog(zipUrl)
                     + " (HTTP " + response.statusCode + ") — skipping download integrity check");
             return;
         }
@@ -488,60 +428,8 @@ public class AgentPackResolver {
         String actual = sha256Hex(Files.readAllBytes(zipFile));
         if (!expected.equalsIgnoreCase(actual)) {
             Files.delete(zipFile);
-            throw new AgentPackException("SHA-256 mismatch for " + zipUrl
+            throw new AgentPackException("SHA-256 mismatch for " + PackRegistryHttp.safeUrlForLog(zipUrl)
                     + " (expected " + expected + ", got " + actual + ")");
-        }
-    }
-
-    /** A minimal HTTP GET result (status 0 marks a transport failure, curl parity). */
-    private static final class HttpResult {
-        final int statusCode;
-        final byte[] body;
-
-        HttpResult(int statusCode, byte[] body) {
-            this.statusCode = statusCode;
-            this.body = body;
-        }
-    }
-
-    private HttpResult httpGet(String url, String githubToken) {
-        Request.Builder builder = new Request.Builder()
-                .url(url)
-                .header("Accept", "application/octet-stream");
-        if (githubToken != null && "github.com".equals(hostOf(url))) {
-            builder.header("Authorization", "Bearer " + githubToken);
-        }
-        try (Response response = httpClient.newCall(builder.build()).execute()) {
-            ResponseBody body = response.body();
-            return new HttpResult(response.code(), body != null ? body.bytes() : new byte[0]);
-        } catch (IOException e) {
-            logger.debug("HTTP GET failed for {}: {}", url, e.getMessage());
-            return new HttpResult(0, new byte[0]);
-        }
-    }
-
-    private HttpResult httpGetJson(String url, String githubToken) {
-        Request.Builder builder = new Request.Builder()
-                .url(url)
-                .header("Accept", "application/vnd.github+json");
-        String host = hostOf(url);
-        if (githubToken != null && ("github.com".equals(host) || "api.github.com".equals(host))) {
-            builder.header("Authorization", "Bearer " + githubToken);
-        }
-        try (Response response = httpClient.newCall(builder.build()).execute()) {
-            ResponseBody body = response.body();
-            return new HttpResult(response.code(), body != null ? body.bytes() : new byte[0]);
-        } catch (IOException e) {
-            logger.debug("HTTP GET JSON failed for {}: {}", url, e.getMessage());
-            return new HttpResult(0, new byte[0]);
-        }
-    }
-
-    private static String hostOf(String url) {
-        try {
-            return URI.create(url).getHost();
-        } catch (IllegalArgumentException e) {
-            return null;
         }
     }
 

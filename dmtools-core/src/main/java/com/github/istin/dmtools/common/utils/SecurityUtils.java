@@ -91,7 +91,8 @@ public class SecurityUtils {
                upperKey.contains("SECRET") ||
                upperKey.contains("AUTH") ||
                upperKey.contains("CREDENTIAL") ||
-               upperKey.contains("PASS");
+               upperKey.contains("PASS") ||
+               upperKey.contains("HEADER");
     }
 
     /**
