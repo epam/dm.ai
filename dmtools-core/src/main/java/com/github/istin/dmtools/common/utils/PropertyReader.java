@@ -764,6 +764,18 @@ public class PropertyReader {
     return getValue(DMTOOLS_PACK_REGISTRY);
   }
 
+  public String getPackRegistryToken() {
+    return getValue(DMTOOLS_PACK_REGISTRY_TOKEN);
+  }
+
+  public String getPackRegistryAuthScheme() {
+    return getValue(DMTOOLS_PACK_REGISTRY_AUTH_SCHEME);
+  }
+
+  public String getPackRegistryHeaders() {
+    return getValue(DMTOOLS_PACK_REGISTRY_HEADERS);
+  }
+
   public String getGithubWorkspace() {
     return getValue(SOURCE_GITHUB_WORKSPACE);
   }
@@ -1304,6 +1316,9 @@ public class PropertyReader {
   // GitHub configuration
   public static final String SOURCE_GITHUB_TOKEN = "SOURCE_GITHUB_TOKEN";
   public static final String DMTOOLS_PACK_REGISTRY = "DMTOOLS_PACK_REGISTRY";
+  public static final String DMTOOLS_PACK_REGISTRY_TOKEN = "DMTOOLS_PACK_REGISTRY_TOKEN";
+  public static final String DMTOOLS_PACK_REGISTRY_AUTH_SCHEME = "DMTOOLS_PACK_REGISTRY_AUTH_SCHEME";
+  public static final String DMTOOLS_PACK_REGISTRY_HEADERS = "DMTOOLS_PACK_REGISTRY_HEADERS";
   public static final String SOURCE_GITHUB_WORKSPACE = "SOURCE_GITHUB_WORKSPACE";
   public static final String SOURCE_GITHUB_REPOSITORY = "SOURCE_GITHUB_REPOSITORY";
   public static final String SOURCE_GITHUB_BRANCH = "SOURCE_GITHUB_BRANCH";

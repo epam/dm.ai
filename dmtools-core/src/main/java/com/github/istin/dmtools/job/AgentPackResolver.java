@@ -4,6 +4,8 @@
 package com.github.istin.dmtools.job;
 
 import com.github.istin.dmtools.common.utils.PropertyReader;
+import com.github.istin.dmtools.pack.AgentPackException;
+import com.github.istin.dmtools.pack.PackRegistryHttp;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.apache.logging.log4j.LogManager;
@@ -13,10 +15,6 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +24,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,6 +52,7 @@ public class AgentPackResolver {
 
     /** Cache root for unpacked packs (overridable for tests). */
     private final Path packsRoot;
+    private final PackRegistryHttp registryHttp;
 
     /**
      * Base URL of the agent pack registry (env {@code DMTOOLS_PACK_REGISTRY}),
@@ -95,14 +95,21 @@ public class AgentPackResolver {
 
     /** Test seam: explicit packs root. */
     public AgentPackResolver(Path packsRoot) {
-        this.packsRoot = packsRoot;
+        this(packsRoot, null, null);
+        this.registryLookedUp = false;
     }
 
     /** Test seam: explicit packs root and registry base URL. */
     public AgentPackResolver(Path packsRoot, String registryBaseUrl) {
+        this(packsRoot, registryBaseUrl, null);
+    }
+
+    /** Test seam: explicit packs root, registry base URL, and property lookup. */
+    public AgentPackResolver(Path packsRoot, String registryBaseUrl, Function<String, String> propLookup) {
         this.packsRoot = packsRoot;
         this.registryBaseUrl = registryBaseUrl;
         this.registryLookedUp = true;
+        this.registryHttp = new PackRegistryHttp(propLookup);
     }
 
     /** Overrides the registry base URL (primarily for tests). */
@@ -119,20 +126,9 @@ public class AgentPackResolver {
     String registryBaseUrl() {
         if (!registryLookedUp) {
             registryLookedUp = true;
-            try {
-                registryBaseUrl = new PropertyReader().getPackRegistry();
-            } catch (Exception e) {
-                registryBaseUrl = null;
-            }
+            registryBaseUrl = registryHttp.lookup(PackRegistryHttp.ENV_PACK_REGISTRY);
         }
-        if (registryBaseUrl == null) {
-            return null;
-        }
-        String url = registryBaseUrl.trim();
-        if (url.isEmpty()) {
-            return null;
-        }
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+        return PackRegistryHttp.normalizeRegistryBase(registryBaseUrl);
     }
 
     static Path defaultPacksRoot() {
@@ -374,7 +370,16 @@ public class AgentPackResolver {
      */
     private String fetchLatestVersion(String registry, String agent) throws IOException {
         String catalogUrl = registry + "/catalog.json";
-        String body = httpGet(catalogUrl);
+        String body;
+        try {
+            PackRegistryHttp.HttpResult res = registryHttp.fetchAsset(catalogUrl, registry, null);
+            if (res.statusCode != 200) {
+                throw new IOException("HTTP " + res.statusCode + " for " + PackRegistryHttp.safeUrlForLog(catalogUrl));
+            }
+            body = new String(res.body, StandardCharsets.UTF_8);
+        } catch (AgentPackException e) {
+            throw new IOException(e.getMessage(), e);
+        }
         JSONObject catalog = new JSONObject(body);
         String version = catalog.optString(agent, null);
         if ((version == null || version.isEmpty()) && catalog.has("agents")) {
@@ -382,22 +387,11 @@ public class AgentPackResolver {
                     ? catalog.optJSONObject("agents").optString(agent, null) : null;
         }
         if (version == null || version.isEmpty()) {
-            throw new IOException("Agent '" + agent + "' not found in registry catalog " + catalogUrl);
+            throw new IOException("Agent '" + agent + "' not found in registry catalog "
+                    + PackRegistryHttp.safeUrlForLog(catalogUrl));
         }
         return version;
     }
-
-    /** Simple GET returning the body as UTF-8 text (registry metadata). */
-    private String httpGet(String urlString) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlString).openConnection();
-        conn.setInstanceFollowRedirects(true);
-        int status = conn.getResponseCode();
-        if (status != HttpURLConnection.HTTP_OK) {
-            throw new IOException("HTTP " + status + " for " + urlString);
-        }
-        return new String(conn.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-    }
-
     // ------------------------------------------------------------------
     // Download (URL) / read (file)
     // ------------------------------------------------------------------
@@ -414,52 +408,60 @@ public class AgentPackResolver {
     }
 
     private File download(String urlString, String githubToken) throws IOException {
-        URL url = new URL(urlString);
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        // Private GitHub release assets need a token (E1 in #579).
-        if (githubToken != null && "github.com".equalsIgnoreCase(url.getHost())) {
-            conn.setRequestProperty("Authorization", "Bearer " + githubToken);
-            conn.setRequestProperty("Accept", "application/octet-stream");
+        String configuredRegistry = registryBaseUrl();
+        PackRegistryHttp.HttpResult response;
+        boolean fromEarlierRelease = false;
+        try {
+            response = registryHttp.fetchAsset(urlString, configuredRegistry, githubToken);
+            if (response.statusCode == 404) {
+                PackRegistryHttp.HttpResult fallback =
+                        registryHttp.fetchFromEarlierGitHubReleases(urlString, configuredRegistry, githubToken);
+                if (fallback != null && fallback.statusCode == 200) {
+                    response = fallback;
+                    fromEarlierRelease = true;
+                }
+            }
+        } catch (AgentPackException e) {
+            throw new IOException(e.getMessage(), e);
         }
-        conn.setInstanceFollowRedirects(true);
-        int status = conn.getResponseCode();
-        if (status != HttpURLConnection.HTTP_OK) {
-            throw new IOException("Failed to download pack: HTTP " + status + " for " + urlString);
+        if (response.statusCode != 200) {
+            throw new IOException("Failed to download pack: HTTP " + response.statusCode
+                    + " for " + PackRegistryHttp.safeUrlForLog(urlString));
         }
         File tmp = Files.createTempFile("dmtools-pack-", ".zip").toFile();
-        try (InputStream in = conn.getInputStream(); OutputStream out = Files.newOutputStream(tmp.toPath())) {
-            in.transferTo(out);
-        }
-        // E2: verify the downloaded bytes against the sibling .sha256 asset.
-        verifyDownloadedSha256(tmp, urlString, githubToken);
+        Files.write(tmp.toPath(), response.body);
+        verifyDownloadedSha256(tmp, urlString, configuredRegistry, githubToken, fromEarlierRelease);
         return tmp;
     }
 
     /** Verifies the downloaded zip against the sibling {@code .sha256} asset (E2). */
-    private void verifyDownloadedSha256(File zipFile, String zipUrl, String githubToken) throws IOException {
+    private void verifyDownloadedSha256(File zipFile, String zipUrl, String configuredRegistry,
+                                        String githubToken, boolean fromEarlierRelease) throws IOException {
         String sha256Url = zipUrl + ".sha256";
         String expected;
         try {
-            URL url = new URL(sha256Url);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            if (githubToken != null && "github.com".equalsIgnoreCase(url.getHost())) {
-                conn.setRequestProperty("Authorization", "Bearer " + githubToken);
-                conn.setRequestProperty("Accept", "application/octet-stream");
+            PackRegistryHttp.HttpResult res = registryHttp.fetchAsset(sha256Url, configuredRegistry, githubToken);
+            if (res.statusCode == 404 && fromEarlierRelease) {
+                PackRegistryHttp.HttpResult earlier =
+                        registryHttp.fetchFromEarlierGitHubReleases(sha256Url, configuredRegistry, githubToken, false);
+                if (earlier != null) {
+                    res = earlier;
+                }
             }
-            conn.setInstanceFollowRedirects(true);
-            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                logger.warn("No sibling .sha256 asset (HTTP {}) — skipping checksum verification", conn.getResponseCode());
+            if (res.statusCode != 200) {
+                logger.warn("No sibling .sha256 asset (HTTP {}) — skipping checksum verification", res.statusCode);
                 return;
             }
-            expected = new String(conn.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim().split("\\s+")[0];
-        } catch (IOException e) {
+            expected = new String(res.body, StandardCharsets.UTF_8).trim().split("\\s+")[0];
+        } catch (Exception e) {
             logger.warn("Could not fetch sibling .sha256 ({}); skipping checksum verification", e.getMessage());
             return;
         }
         String actual = sha256Hex(Files.readAllBytes(zipFile.toPath()));
         if (!expected.equalsIgnoreCase(actual)) {
             Files.deleteIfExists(zipFile.toPath());
-            throw new IOException("SHA-256 mismatch for " + zipUrl + " (expected " + expected + ", got " + actual + ")");
+            throw new IOException("SHA-256 mismatch for " + PackRegistryHttp.safeUrlForLog(zipUrl)
+                    + " (expected " + expected + ", got " + actual + ")");
         }
     }
 

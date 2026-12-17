@@ -138,6 +138,12 @@ export AI_RETRY_DELAY_STEP="20000"
 - `SOURCE_GITHUB_BRANCH`: Default branch name
 - `SOURCE_GITHUB_BASE_PATH`: GitHub API base URL (default: https://api.github.com)
 
+
+### Agent Pack Registry (`<agent>@<version|latest>`)
+- `DMTOOLS_PACK_REGISTRY`: Base URL of the versioned agent pack registry serving `catalog.json` and `<agent>-<version>.zip` (`+.sha256`), or a GitHub Releases shorthand (`github://your-org/your-agents-repo` / `github://your-org/your-agents-repo@v1.2.0` / `https://github.com/your-org/your-agents-repo/releases/latest/download`).
+- `DMTOOLS_PACK_REGISTRY_TOKEN`: Optional authentication token for private registries (falls back to `SOURCE_GITHUB_TOKEN` / `GH_TOKEN` / `GITHUB_TOKEN` when the registry targets `github.com` / `api.github.com` / `github://`). Private GitHub Releases are resolved automatically through the GitHub REST API asset endpoint (`Accept: application/octet-stream`), and `Authorization` / custom headers are stripped on cross-host `301/302/307/308` redirects to S3 / blob storage.
+- `DMTOOLS_PACK_REGISTRY_AUTH_SCHEME`: Authorization scheme prefix for `DMTOOLS_PACK_REGISTRY_TOKEN` (default: `Bearer`; set to `Token`, `Basic`, or `none`/`raw` to send the value verbatim).
+- `DMTOOLS_PACK_REGISTRY_HEADERS`: Optional custom HTTP headers for private registries such as Artifactory/JFrog or GitLab Package Registry — either a JSON object (`{"X-JFrog-Art-Api":"...","Custom-Header":"..."}`) or newline/semicolon-separated `Header: Value` entries.
 ### Bitbucket Integration
 - `BITBUCKET_TOKEN`: Bitbucket App Password
   - How to get: Bitbucket Settings -> App Passwords -> Create App Password
