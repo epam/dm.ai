@@ -84,6 +84,10 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
         @SerializedName("requireCliOutputFile")
         private boolean requireCliOutputFile = true;  // Default: true (strict mode by default for safety)
 
+        /** Label added to the ticket when the CLI step fails. Empty/null disables labelling. */
+        @SerializedName("errorLabel")
+        private String errorLabel = "ai_error";
+
         @SerializedName("cleanupInputFolder")
         private boolean cleanupInputFolder = true;  // Default: true (cleanup input/ folder after execution)
 
@@ -492,6 +496,7 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
         // exception is unexpected, so the job must fail loudly at the end instead of silently
         // reporting overall success with a hidden per-ticket "Skipped" result.
         List<String> unexpectedSetupFailures = new ArrayList<>();
+        List<String> cliFailedTickets = new ArrayList<>();
         trackerClient.searchAndPerform(ticket -> {
             long overallStart = System.currentTimeMillis();
             logger.info("Processing ticket: {}", ticket.getKey());
@@ -919,24 +924,10 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
 
             // Handle output based on outputType, skip publishing if outputType is 'none'
             if (outputType != Params.OutputType.none) {
-                // NEW: Check if output should be skipped (when requireCliOutputFile=true and no output file)
                 if (skipFieldUpdate) {
                     logger.warn("Skipping output processing for ticket {} due to missing CLI output file (requireCliOutputFile=true)",
                                ticket.getKey());
-
-                    // Post error comment (when outputType is not 'none')
-                    String errorComment;
-                    if (initiator != null && !initiator.isEmpty()) {
-                        errorComment = trackerClient.tag(initiator) +
-                            ", \n\n⚠️ CLI command execution issue:\n\n" + response;
-                    } else {
-                        errorComment = "⚠️ CLI command execution issue:\n\n" + response;
-                    }
-                    trackerClient.postComment(ticket.getTicketKey(), errorComment);
-                    logger.info("Posted error comment to ticket {} instead of processing output (outputType={})",
-                               ticket.getKey(), outputType);
-
-                    // Skip further processing (no field update, no comment, no ticket creation)
+                    // Failure is reported below, independent of outputType.
                 } else {
                     // Normal output processing flow (unchanged)
                     if (outputType == Params.OutputType.field) {
@@ -976,8 +967,16 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
                 logger.info("Output type is 'none', skipping publishing results for ticket {}", ticket.getKey());
             }
 
-            // Post completion comment so the initiator is notified when the Teammate run finishes
-            postCompletionComment(trackerClient, ticket.getTicketKey(), ciRunUrl, initiator, expertParams);
+
+            if (skipFieldUpdate) {
+                // CLI step failed (strict mode, no response.md): report the failure instead of the
+                // "completed" comment, flag the ticket, and fail the job after all tickets are attempted.
+                reportCliFailure(trackerClient, ticket, expertParams, cliResult, response, initiator, ciRunUrl);
+                cliFailedTickets.add(ticket.getKey());
+            } else {
+                // Post completion comment so the initiator is notified when the Teammate run finishes
+                postCompletionComment(trackerClient, ticket.getTicketKey(), ciRunUrl, initiator, expertParams);
+            }
 
             results.add(new ResultItem(ticket.getTicketKey(), response));
             return false;
@@ -992,7 +991,69 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
                 "command failure) for ticket(s) " + unexpectedSetupFailures + " — see the warnings logged above " +
                 "for the underlying error(s).");
         }
+        if (!cliFailedTickets.isEmpty()) {
+            throw new RuntimeException("Teammate job failed: CLI step failed (non-zero exit or missing output file) "
+                + "for ticket(s) " + cliFailedTickets + " — an error comment was posted to each ticket.");
+        }
         return results;
+    }
+
+    /**
+     * Builds the error comment posted when the CLI step fails: tags the initiator and names the
+     * command(s), exit code and short reason.
+     */
+    static String buildCliFailureComment(String initiator, TrackerClient<?> trackerClient, String[] cliCommands,
+                                         CliExecutionHelper.CliExecutionResult cliResult, String detail, String ciRunUrl) {
+        StringBuilder sb = new StringBuilder();
+        if (initiator != null && !initiator.isEmpty()) {
+            try {
+                sb.append(trackerClient.tag(initiator)).append(", \n\n");
+            } catch (Exception e) {
+                logger.warn("Failed to tag initiator {} in CLI failure comment: {}", initiator, e.getMessage());
+            }
+        }
+        sb.append("❌ Teammate run failed: CLI step did not succeed.");
+        if (cliCommands != null && cliCommands.length > 0) {
+            sb.append("\nCommand: ").append(truncate(String.join(" && ", cliCommands), 300));
+        }
+        if (cliResult != null && cliResult.getLastExitCode() != null) {
+            sb.append("\nExit code: ").append(cliResult.getLastExitCode());
+        }
+        String reason = cliResult != null && cliResult.getLastErrorMessage() != null && !cliResult.getLastErrorMessage().isBlank()
+                ? cliResult.getLastErrorMessage()
+                : detail;
+        if (reason != null && !reason.isBlank()) {
+            sb.append("\nReason: ").append(truncate(reason.trim(), 1000));
+        }
+        if (ciRunUrl != null && !ciRunUrl.isEmpty()) {
+            sb.append("\nCI Run: ").append(ciRunUrl);
+        }
+        return sb.toString();
+    }
+
+    private static String truncate(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max) + "…";
+    }
+
+    /** Posts the CLI failure comment and adds the configured error label. Tracker errors are logged, not thrown. */
+    private void reportCliFailure(TrackerClient<?> trackerClient, ITicket ticket, TeammateParams params,
+                                  CliExecutionHelper.CliExecutionResult cliResult, String detail,
+                                  String initiator, String ciRunUrl) {
+        try {
+            String comment = buildCliFailureComment(initiator, trackerClient, params.getCliCommands(), cliResult, detail, ciRunUrl);
+            trackerClient.postComment(ticket.getTicketKey(), agentNamePrefix(params) + comment);
+            logger.info("Posted CLI failure comment to ticket {}", ticket.getKey());
+        } catch (Exception e) {
+            logger.error("Failed to post CLI failure comment to ticket {}: {}", ticket.getKey(), e.getMessage());
+        }
+        String errorLabel = params.getErrorLabel();
+        if (errorLabel != null && !errorLabel.isBlank()) {
+            try {
+                trackerClient.addLabelIfNotExists(ticket, errorLabel);
+            } catch (Exception e) {
+                logger.error("Failed to add label '{}' to ticket {}: {}", errorLabel, ticket.getKey(), e.getMessage());
+            }
+        }
     }
 
     /**

@@ -204,6 +204,7 @@ public class TeammateCliIntegrationTest {
         String[] cliCommands = {"echo 'CLI response only'"};
         params.setCliCommands(cliCommands);
         params.setSkipAIProcessing(true);
+        params.setRequireCliOutputFile(false);
         
         // Create output response file
         Path outputDir = tempDir.resolve("outputs");

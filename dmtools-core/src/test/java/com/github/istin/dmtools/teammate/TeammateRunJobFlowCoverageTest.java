@@ -290,15 +290,12 @@ public class TeammateRunJobFlowCoverageTest {
         params.setInitiator("user-1");
         // requireCliOutputFile defaults to true (strict mode), no CLI commands -> no output file
 
-        List<ResultItem> results = teammate.runJobImpl(params);
-
-        assertEquals(1, results.size());
-        assertEquals("No CLI commands executed or results available.", results.get(0).getResult());
+        assertThrows(RuntimeException.class, () -> teammate.runJobImpl(params));
 
         ArgumentCaptor<String> commentCaptor = ArgumentCaptor.forClass(String.class);
         verify(trackerClient).postComment(eq("TEST-1"), commentCaptor.capture());
         String comment = commentCaptor.getValue();
-        assertTrue(comment.contains("⚠️ CLI command execution issue"));
+        assertTrue(comment.contains("❌ Teammate run failed"));
         assertTrue(comment.contains("No CLI commands executed or results available."));
         assertTrue(comment.contains("[~user-1]"));
 
@@ -313,11 +310,11 @@ public class TeammateRunJobFlowCoverageTest {
         params.setSkipAIProcessing(true);
         params.setOutputType(Params.OutputType.comment);
 
-        teammate.runJobImpl(params);
+        assertThrows(RuntimeException.class, () -> teammate.runJobImpl(params));
 
         ArgumentCaptor<String> commentCaptor = ArgumentCaptor.forClass(String.class);
         verify(trackerClient).postComment(eq("TEST-1"), commentCaptor.capture());
-        assertTrue(commentCaptor.getValue().startsWith("⚠️ CLI command execution issue"));
+        assertTrue(commentCaptor.getValue().startsWith("❌ Teammate run failed"));
     }
 
     @Test
@@ -864,6 +861,39 @@ public class TeammateRunJobFlowCoverageTest {
     }
 
     @Test
+    void testStrictCliFailurePostsErrorCommentLabelsTicketAndFailsJob() throws Exception {
+        params.setCliCommands(new String[]{"run-agent.sh"});
+        params.setSkipAIProcessing(true);
+        params.setInitiator("user-1");
+        params.setCiRunUrl("local://run");
+        params.setAlwaysPostComments(true);
+
+        String originalUserDir = System.getProperty("user.dir");
+        try {
+            System.setProperty("user.dir", tempDir.toString());
+
+            try (MockedStatic<CommandLineUtils> mocked = mockStatic(CommandLineUtils.class)) {
+                mocked.when(() -> CommandLineUtils.runCommand(anyString(), any(), any(), any(), anyBoolean(), any(), anyInt()))
+                        .thenThrow(new CliCommandFailedException("run-agent.sh", 127, "cursor-agent: command not found"));
+                mocked.when(() -> CommandLineUtils.loadEnvironmentFromFile(anyString()))
+                        .thenReturn(Map.of());
+
+                RuntimeException e = assertThrows(RuntimeException.class, () -> teammate.runJobImpl(params));
+                assertTrue(e.getMessage().contains("TEST-1"));
+            }
+        } finally {
+            System.setProperty("user.dir", originalUserDir);
+        }
+
+        ArgumentCaptor<String> comments = ArgumentCaptor.forClass(String.class);
+        verify(trackerClient, atLeastOnce()).postComment(eq("TEST-1"), comments.capture());
+        assertTrue(comments.getAllValues().stream().anyMatch(c ->
+                c.contains("❌ Teammate run failed") && c.contains("run-agent.sh") && c.contains("Exit code: 127")));
+        assertTrue(comments.getAllValues().stream().noneMatch(c -> c.contains("✅ Teammate run completed")));
+        verify(trackerClient).addLabelIfNotExists(ticket, "ai_error");
+    }
+
+    @Test
     void testTimerJSActionConfiguredWithCliCommands() throws Exception {
         JavaScriptExecutor timerExecutor = mock(JavaScriptExecutor.class);
         when(timerExecutor.mcp(any(), any(), any(), any())).thenReturn(timerExecutor);
@@ -1025,15 +1055,12 @@ public class TeammateRunJobFlowCoverageTest {
                 mocked.when(() -> CommandLineUtils.loadEnvironmentFromFile(anyString()))
                         .thenReturn(Map.of());
 
-                List<ResultItem> results = teammate.runJobImpl(params);
-
-                assertEquals(1, results.size());
-                assertTrue(results.get(0).getResult()
-                        .contains("CLI command executed but did not produce output file"));
+                assertThrows(RuntimeException.class, () -> teammate.runJobImpl(params));
 
                 ArgumentCaptor<String> commentCaptor = ArgumentCaptor.forClass(String.class);
                 verify(trackerClient).postComment(eq("TEST-1"), commentCaptor.capture());
-                assertTrue(commentCaptor.getValue().contains("⚠️ CLI command execution issue"));
+                assertTrue(commentCaptor.getValue().contains("❌ Teammate run failed"));
+                assertTrue(commentCaptor.getValue().contains("did not produce output file"));
                 verify(trackerClient, never()).postCommentIfNotExists(anyString(), anyString());
             }
         } finally {
@@ -1262,11 +1289,7 @@ public class TeammateRunJobFlowCoverageTest {
                 mocked.when(() -> CommandLineUtils.loadEnvironmentFromFile(anyString()))
                         .thenReturn(Map.of());
 
-                List<ResultItem> results = teammate.runJobImpl(params);
-
-                assertEquals(1, results.size());
-                assertTrue(results.get(0).getResult()
-                        .contains("CLI command executed but did not produce output file"));
+                assertThrows(RuntimeException.class, () -> teammate.runJobImpl(params));
             }
         } finally {
             System.setProperty("user.dir", originalUserDir);
@@ -1280,7 +1303,7 @@ public class TeammateRunJobFlowCoverageTest {
         // the error comment must still be posted instead of the normal output processing
         ArgumentCaptor<String> commentCaptor = ArgumentCaptor.forClass(String.class);
         verify(trackerClient).postComment(eq("TEST-1"), commentCaptor.capture());
-        assertTrue(commentCaptor.getValue().contains("⚠️ CLI command execution issue"));
+        assertTrue(commentCaptor.getValue().contains("❌ Teammate run failed"));
         verify(trackerClient, never()).postCommentIfNotExists(anyString(), anyString());
         verify(trackerClient, never()).updateTicket(anyString(), any());
     }
@@ -1356,7 +1379,7 @@ public class TeammateRunJobFlowCoverageTest {
                 mocked.when(() -> CommandLineUtils.loadEnvironmentFromFile(anyString()))
                         .thenReturn(Map.of());
 
-                teammate.runJobImpl(params);
+                assertThrows(RuntimeException.class, () -> teammate.runJobImpl(params));
             }
         } finally {
             System.setProperty("user.dir", originalUserDir);
