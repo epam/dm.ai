@@ -43,7 +43,11 @@ import {
   isFaMemoryEnabled,
   renderFahConfig,
   type FactoryConfig,
+  isSetupArtifactEnabled,
+  SETUP_ARTIFACT_ZIP_PATH,
+  SETUP_ARTIFACT_SIDECAR_PATH,
 } from '../src/lib/factory.ts';
+import { fetchSetupArtifact } from '../src/lib/factory-artifact.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const gitlabRevision = 'a'.repeat(40);
@@ -1566,6 +1570,151 @@ describe('FA Universal Agent & Project Memory options', () => {
     assert.ok(byPath['.github/workflows/fa-universal.yml']);
     assert.match(byPath['.github/workflows/fa-universal.yml'], /persist_memory:\s*false/);
     assert.equal(byPath['.fah/config.yaml'], undefined);
+  });
+});
+
+describe('Setup via committed artifact (local mode)', () => {
+  const ZIP_BYTES: Uint8Array<ArrayBuffer> = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x0a, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]);
+  const ASSET_NAME = 'factory-setup-20261217162736.zip';
+
+  const toHex = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
+    Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+  const artifact = async () => {
+    const sha = await toHex(ZIP_BYTES);
+    return {
+      name: ASSET_NAME,
+      releaseTag: 'agents-rel-20261217-162739',
+      size: ZIP_BYTES.byteLength,
+      sha256: sha,
+      sidecar: `${sha}  ${ASSET_NAME}\n`,
+      base64: Buffer.from(ZIP_BYTES).toString('base64'),
+    };
+  };
+
+  it('defaults setupArtifact to true, but local mode only engages once the artifact is fetched', async () => {
+    const cfg = validConfig();
+    assert.equal(cfg.setupArtifact, true);
+    assert.equal(isSetupArtifactEnabled(cfg), false, 'no fetched zip yet — download mode (legacy shape)');
+    assert.equal(isSetupArtifactEnabled({ ...cfg, setupArtifact: false, setupArtifactZip: await artifact() }), false);
+    assert.equal(isSetupArtifactEnabled({ ...cfg, setupArtifactZip: await artifact() }), true);
+  });
+
+  it('ON: renderFiles adds .dmtools/factory-setup.zip (base64) + .sha256 sidecar, templates wire local mode', async () => {
+    const cfg = validConfig({ setupArtifactZip: await artifact() });
+    assert.equal(isSetupArtifactEnabled(cfg), true);
+    const files = renderFiles(cfg);
+    const zip = files.find((f) => f.path === SETUP_ARTIFACT_ZIP_PATH);
+    const sidecar = files.find((f) => f.path === SETUP_ARTIFACT_SIDECAR_PATH);
+    assert.ok(zip, 'setup zip must be generated');
+    assert.equal(zip!.encoding, 'base64');
+    assert.equal(zip!.content, (await artifact()).base64);
+    assert.ok(sidecar, 'sidecar must be generated');
+    assert.equal(sidecar!.encoding, undefined, 'sidecar stays a text file');
+    assert.equal(sidecar!.content, `${await toHex(ZIP_BYTES)}  ${ASSET_NAME}\n`, 'sidecar keeps the ORIGINAL asset filename');
+
+    const ghTeammate = files.find((f) => f.path === '.github/workflows/ai-teammate.yml')!.content;
+    assert.match(ghTeammate, /uses:\s*IstiN\/dmtools-agentic-workflows\/\.github\/workflows\/factory-teammate\.yml@main/);
+    assert.ok(ghTeammate.includes(
+      '      # Local mode: packs come from the committed setup zip; sidecar verified by the fetch script (upstream #109).\n'
+      + `      factory_setup_zip: ${SETUP_ARTIFACT_ZIP_PATH}\n`,
+    ), 'factory_setup_zip rides inside the reusable-workflow with: block');
+    const parsedGh = parse(ghTeammate);
+    assert.equal(parsedGh.jobs.teammate.with.factory_setup_zip, SETUP_ARTIFACT_ZIP_PATH,
+      'rendered ai-teammate.yml stays valid YAML with factory_setup_zip inside `with`');
+
+    const glTeammate = renderGitlabMachineSmFiles(cfg).find((f) => f.path === 'ai-teammate.yml')!.content;
+    assert.equal(glTeammate.match(/FACTORY_SETUP_ZIP: "\.dmtools\/factory-setup\.zip"/g)?.length, 2,
+      'both ai-teammate and ai-teammate-auto carry the pipeline variable');
+  });
+
+  it('OFF: no artifact files, templates byte-match the old shape', async () => {
+    const offCfg = { ...validConfig(), setupArtifact: false, setupArtifactZip: await artifact() };
+    const files = renderFiles(offCfg);
+    assert.equal(files.some((f) => f.path === SETUP_ARTIFACT_ZIP_PATH), false);
+    assert.equal(files.some((f) => f.path === SETUP_ARTIFACT_SIDECAR_PATH), false);
+    assert.equal(isSetupArtifactEnabled(offCfg), false);
+
+    const ghTeammate = files.find((f) => f.path === '.github/workflows/ai-teammate.yml')!.content;
+    assert.ok(!ghTeammate.includes('factory_setup_zip'));
+    assert.ok(!ghTeammate.includes('@@'));
+    assert.ok(ghTeammate.includes(
+      '    with:\n      runner: ubuntu-latest\n      issue: ${{ github.event.issue.number || github.event.inputs.issue }}',
+    ), 'with-block matches the pre-local-mode shape');
+
+    const glTeammate = renderGitlabMachineSmFiles(offCfg).find((f) => f.path === 'ai-teammate.yml')!.content;
+    assert.ok(!glTeammate.includes('FACTORY_SETUP_ZIP'));
+    assert.ok(!glTeammate.includes('@@'));
+    assert.ok(glTeammate.includes('  AGENT_HANDLE: "ai-teammate"\n\nai-teammate-auto:'),
+      'variables-block matches the pre-local-mode shape');
+  });
+
+  it('defaults without a fetched zip fall back to the legacy download-mode render', async () => {
+    const legacy = renderFiles({ ...validConfig(), setupArtifact: false });
+    const fallback = renderFiles(validConfig());
+    assert.deepEqual(fallback, legacy, 'ON without artifact bytes renders exactly the legacy file set');
+  });
+
+  it('fetchSetupArtifact picks the newest agents-rel release, verifies the sidecar, and keeps the original name', async () => {
+    const sha = await toHex(ZIP_BYTES);
+    const sidecarText = `${sha}  ${ASSET_NAME}\n`;
+    const releases = [
+      {
+        tag_name: 'agents-rel-20261217-162739',
+        assets: [
+          { name: 'sm-0.1.413.zip', size: 1, url: 'https://api.github.com/repos/IstiN/dmtools-agents/releases/assets/99' },
+          { name: 'factory-setup-20261217162736.zip', size: ZIP_BYTES.byteLength, url: 'https://api.example/assets-zip' },
+          { name: 'factory-setup-20261217162736.zip.sha256', size: sidecarText.length, url: 'https://api.example/assets-sidecar' },
+        ],
+      },
+      {
+        tag_name: 'agents-rel-20261215-100458',
+        assets: [{ name: 'factory-setup-old.zip', size: 1, url: 'https://api.example/never' }],
+      },
+    ];
+    const calls: Array<{ url: string; accept?: string }> = [];
+    const fakeFetch = (async (url: string | URL, init?: { headers?: Record<string, string> }) => {
+      const href = String(url);
+      calls.push({ url: href, accept: init?.headers?.Accept });
+      if (href.includes('/releases')) return new Response(JSON.stringify(releases), { status: 200 });
+      if (href === 'https://api.example/assets-zip') return new Response(ZIP_BYTES, { status: 200 });
+      if (href === 'https://api.example/assets-sidecar') return new Response(sidecarText, { status: 200 });
+      throw new Error(`unexpected fetch ${href}`);
+    }) as typeof fetch;
+
+    const zip = await fetchSetupArtifact(fakeFetch);
+    assert.equal(zip.name, ASSET_NAME, 'original asset filename preserved');
+    assert.equal(zip.releaseTag, 'agents-rel-20261217-162739', 'newest agents-rel-* release wins');
+    assert.equal(zip.size, ZIP_BYTES.byteLength);
+    assert.equal(zip.sha256, sha);
+    assert.equal(zip.sidecar, sidecarText);
+    assert.equal(zip.base64, Buffer.from(ZIP_BYTES).toString('base64'));
+    assert.deepEqual(calls.find((c) => c.url === 'https://api.example/assets-zip')?.accept, 'application/octet-stream');
+    assert.ok(calls.every((c) => !c.url.includes('/never')), 'only the newest release is touched');
+  });
+
+  it('fetchSetupArtifact throws a clear error on sidecar mismatch', async () => {
+    const sha = await toHex(ZIP_BYTES);
+    const wrongSidecar = `${'a'.repeat(64)}  ${ASSET_NAME}\n`;
+    const releases = [{
+      tag_name: 'agents-rel-20261217-162739',
+      assets: [
+        { name: ASSET_NAME, size: ZIP_BYTES.byteLength, url: 'https://api.example/assets-zip' },
+        { name: `${ASSET_NAME}.sha256`, size: wrongSidecar.length, url: 'https://api.example/assets-sidecar' },
+      ],
+    }];
+    const fakeFetch = (async (url: string | URL) => {
+      const href = String(url);
+      if (href.includes('/releases')) return new Response(JSON.stringify(releases), { status: 200 });
+      if (href === 'https://api.example/assets-zip') return new Response(ZIP_BYTES, { status: 200 });
+      if (href === 'https://api.example/assets-sidecar') return new Response(wrongSidecar, { status: 200 });
+      throw new Error(`unexpected fetch ${href}`);
+    }) as typeof fetch;
+    await assert.rejects(fetchSetupArtifact(fakeFetch), (e: Error) => {
+      assert.match(e.message, /SHA-256 mismatch/);
+      assert.match(e.message, new RegExp(sha.slice(0, 8)));
+      return true;
+    });
   });
 });
 

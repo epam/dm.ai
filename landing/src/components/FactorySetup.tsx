@@ -37,6 +37,7 @@ import {
   renderGitlabMachineSmFiles,
   requiredSecrets,
   renderFiles,
+  SETUP_ARTIFACT_ZIP_PATH,
   validate,
   prBody,
   gitlabPrBody,
@@ -52,6 +53,7 @@ import {
   type ScmId,
   type ToolchainId,
 } from '../lib/factory';
+import { fetchSetupArtifact } from '../lib/factory-artifact';
 
 const CUSTOM = '__custom__';
 
@@ -213,6 +215,8 @@ export default function FactorySetup() {
   const [previewTab, setPreviewTab] = useState<'files' | 'guide' | 'checklist'>('files');
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [activeStep, setActiveStep] = useState<string>('step-repo');
+  const [artifactBusy, setArtifactBusy] = useState(false);
+  const [artifactErr, setArtifactErr] = useState('');
 
   const errors = useMemo(() => validate(cfg, scm), [cfg, scm]);
   const gitlabDevAccount = cfg.gitlabMultipleTeammates ? cfg.gitlabDev : cfg.machine;
@@ -256,6 +260,26 @@ export default function FactorySetup() {
   const set = <K extends keyof FactoryConfig>(k: K, v: FactoryConfig[K]) => setCfg((c) => ({ ...c, [k]: v }));
   const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const show = (k: string) => (touched[k] ? errors[k] : undefined);
+
+  // Setup via committed artifact: fetch + sidecar-verify the newest factory-setup release
+  // artifact once on mount. A failure degrades gracefully to download mode: config OFF,
+  // checkbox disabled, warning text.
+  const fetchArtifact = async () => {
+    setArtifactBusy(true);
+    setArtifactErr('');
+    try {
+      const zip = await fetchSetupArtifact();
+      setCfg((c) => ({ ...c, setupArtifact: true, setupArtifactZip: zip }));
+    } catch (e) {
+      setArtifactErr((e as Error).message);
+      setCfg((c) => ({ ...c, setupArtifact: false, setupArtifactZip: undefined }));
+    } finally {
+      setArtifactBusy(false);
+    }
+  };
+  useEffect(() => {
+    fetchArtifact();
+  }, []);
 
   useEffect(() => {
     const ids = ['step-repo', 'step-fa', 'step-providers', 'step-ci', 'step-runtime', 'step-secrets'];
@@ -556,6 +580,7 @@ export default function FactorySetup() {
     !tokenInfo?.missingScopes.length &&
     (scm === 'gitlab' || cfg.createRepo || tokenInfo?.push !== false) &&
     !generation.error &&
+    (cfg.setupArtifact === false || Boolean(cfg.setupArtifactZip)) &&
     (scm !== 'gitlab' || Boolean(normalizedGitlabBaseUrl && currentGitlabCi && !gitlabCiBusy && !gitlabCiError));
 
   const ciMode: 'existing' | 'crap4' | 'none' = !isCiEnabled(cfg)
@@ -1149,6 +1174,45 @@ export default function FactorySetup() {
                 decisions, conventions, and learned repo facts are committed to the repository so every future DMTools
                 agent run starts with shared context.
               </p>
+            </label>
+
+            <label className={`factory__featureCard ${cfg.setupArtifact !== false ? 'is-on' : ''}`}>
+              <div className="factory__featureTop">
+                <input
+                  type="checkbox"
+                  checked={cfg.setupArtifact !== false}
+                  disabled={Boolean(artifactErr)}
+                  onChange={(e) => {
+                    if (e.target.checked) set('setupArtifact', true);
+                    else set('setupArtifact', false);
+                  }}
+                />
+                <span className="factory__featureTitle">
+                  Setup via committed artifact (packs from the first commit)
+                </span>
+                <em className="factory__badge">Recommended</em>
+              </div>
+              <p className="factory__featureDesc">
+                Fetches the newest verified <code>factory-setup</code> pack zip from IstiN/dmtools-agents releases and
+                commits it as <code>{SETUP_ARTIFACT_ZIP_PATH}</code> (+ <code>.sha256</code> sidecar). The generated
+                factory unpacks the committed zip — packs are live from the very first commit with zero runtime downloads.
+              </p>
+              {artifactErr ? (
+                <p className="factory__featureDesc is-error">
+                  <strong>Artifact fetch failed:</strong> {artifactErr} Generated in download mode — the factory fetches
+                  packs from IstiN/dmtools-agents at run time. Reload the page to retry.
+                </p>
+              ) : cfg.setupArtifactZip ? (
+                <p className="factory__featureDesc">
+                  Source: <code>{cfg.setupArtifactZip.releaseTag}</code> · <code>{cfg.setupArtifactZip.name}</code> ·{' '}
+                  {Math.max(1, Math.round(cfg.setupArtifactZip.size / 1024))} KB · sha256{' '}
+                  <code title={cfg.setupArtifactZip.sha256}>{cfg.setupArtifactZip.sha256.slice(0, 12)}…</code> ✓ verified
+                </p>
+              ) : artifactBusy ? (
+                <p className="factory__featureDesc">Fetching the newest factory-setup release artifact…</p>
+              ) : (
+                <p className="factory__featureDesc">Fetch failed before the wizard started — reload the page to retry.</p>
+              )}
             </label>
           </div>
 
@@ -2019,7 +2083,9 @@ export default function FactorySetup() {
                 </div>
                 {open === i && (
                   <pre>
-                    <code>{f.content}</code>
+                    <code>{f.encoding === 'base64'
+                      ? `binary zip — ${cfg.setupArtifactZip ? `${Math.max(1, Math.round(cfg.setupArtifactZip.size / 1024))} KB, ` : ''}sha256 sidecar-verified, committed verbatim`
+                      : f.content}</code>
                   </pre>
                 )}
               </div>

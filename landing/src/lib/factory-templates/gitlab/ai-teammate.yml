@@ -18,6 +18,7 @@ ai-teammate:
   variables:
     FACTORY_HOME_REF: "@@FACTORY_HOME_REF@@"
     AGENT_HANDLE: "@@MACHINE_AUTHOR@@"
+@@GITLAB_FACTORY_SETUP_ZIP@@
 @@GITLAB_REVIEWER_HANDLE_VARIABLE@@
 
 ai-teammate-auto:
@@ -33,6 +34,7 @@ ai-teammate-auto:
   variables:
     FACTORY_HOME_REF: "@@FACTORY_HOME_REF@@"
     AGENT_HANDLE: "$DMTOOLS_AI_DEV_USERNAME"
+@@GITLAB_FACTORY_SETUP_ZIP@@
 @@GITLAB_REVIEWER_HANDLE_VARIABLE@@
 
 # Merge bot: the GitLab counterpart of the GitHub factory-merge workflow.
