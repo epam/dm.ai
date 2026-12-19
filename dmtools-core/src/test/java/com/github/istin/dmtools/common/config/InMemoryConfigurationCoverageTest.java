@@ -142,6 +142,56 @@ public class InMemoryConfigurationCoverageTest {
     }
 
     @Test
+    public void testGetJiraLoginPassTokenBearerWithTokenOnlyReturnsRawToken() {
+        // Bearer auth: raw API token, no base64, JIRA_EMAIL not required (epam/dm.ai#910)
+        config.setProperty(PropertyReader.JIRA_AUTH_TYPE, "Bearer");
+        config.setProperty(PropertyReader.JIRA_API_TOKEN, "  secret-token  ");
+
+        assertEquals("secret-token", config.getJiraLoginPassToken());
+    }
+
+    @Test
+    public void testGetJiraLoginPassTokenBearerWithEmailReturnsRawToken() {
+        // Bearer auth wins over the base64 email:token combination even with JIRA_EMAIL set
+        config.setProperty(PropertyReader.JIRA_AUTH_TYPE, "Bearer");
+        config.setProperty(PropertyReader.JIRA_EMAIL, "user@example.com");
+        config.setProperty(PropertyReader.JIRA_API_TOKEN, "secret-token");
+
+        assertEquals("secret-token", config.getJiraLoginPassToken());
+    }
+
+    @Test
+    public void testGetJiraLoginPassTokenExplicitBasicKeepsBase64() {
+        // Explicit Basic auth keeps the base64(email:token) behavior (regression guard)
+        config.setProperty(PropertyReader.JIRA_AUTH_TYPE, "Basic");
+        config.setProperty(PropertyReader.JIRA_EMAIL, "user@example.com");
+        config.setProperty(PropertyReader.JIRA_API_TOKEN, "secret-token");
+
+        String expected = Base64.getEncoder()
+                .encodeToString("user@example.com:secret-token".getBytes(StandardCharsets.UTF_8));
+        assertEquals(expected, config.getJiraLoginPassToken());
+    }
+
+    @Test
+    public void testGetJiraLoginPassTokenBearerIgnoresLegacyToken() {
+        // Under Bearer, JIRA_LOGIN_PASS_TOKEN is ignored — credential comes only from JIRA_API_TOKEN
+        config.setProperty(PropertyReader.JIRA_AUTH_TYPE, "Bearer");
+        config.setProperty(PropertyReader.JIRA_LOGIN_PASS_TOKEN, "raw-legacy-pat");
+
+        assertNull(config.getJiraLoginPassToken());
+    }
+
+    @Test
+    public void testGetJiraLoginPassTokenBearerWithEmailAndLegacyOnlyReturnsNull() {
+        // Under Bearer, email + legacy token (no JIRA_API_TOKEN) still resolves to nothing
+        config.setProperty(PropertyReader.JIRA_AUTH_TYPE, "Bearer");
+        config.setProperty(PropertyReader.JIRA_EMAIL, "user@example.com");
+        config.setProperty(PropertyReader.JIRA_LOGIN_PASS_TOKEN, "raw-legacy-pat");
+
+        assertNull(config.getJiraLoginPassToken());
+    }
+
+    @Test
     public void testGetJiraLoginPassTokenFallsBackToLegacyToken() {
         config.setProperty(PropertyReader.JIRA_LOGIN_PASS_TOKEN, "legacy-token");
         assertEquals("legacy-token", config.getJiraLoginPassToken());
