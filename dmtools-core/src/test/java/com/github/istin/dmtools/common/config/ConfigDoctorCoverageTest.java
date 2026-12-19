@@ -3,6 +3,7 @@
 
 package com.github.istin.dmtools.common.config;
 
+import com.github.istin.dmtools.common.utils.PropertyReader;
 import org.junit.Test;
 import org.mockito.stubbing.Answer;
 
@@ -167,6 +168,47 @@ public class ConfigDoctorCoverageTest {
     }
 
     @Test
+    public void testConfluenceReadyWithBearerTokenOnly() {
+        // Bearer auth needs only CONFLUENCE_API_TOKEN — no CONFLUENCE_EMAIL, no legacy var (epam/dm.ai#912)
+        ApplicationConfiguration config = emptyConfig();
+        when(config.getConfluenceBasePath()).thenReturn("https://conf.example.com");
+        when(config.getConfluenceAuthType()).thenReturn("Bearer");
+        when(config.getConfluenceApiToken()).thenReturn("raw-pat-token");
+
+        ConfigDoctor.CheckResult confluence = byName(ConfigDoctor.diagnose(config)).get("confluence");
+        assertTrue(confluence.isReady());
+        assertEquals("Bearer Confluence authentication configured", confluence.getStatus());
+        assertTrue(confluence.getMissing().isEmpty());
+    }
+
+    @Test
+    public void testConfluenceReadyWithBearerEmailAndToken() {
+        // Under Bearer, CONFLUENCE_EMAIL is irrelevant: token alone is enough
+        ApplicationConfiguration config = emptyConfig();
+        when(config.getConfluenceBasePath()).thenReturn("https://conf.example.com");
+        when(config.getConfluenceAuthType()).thenReturn("Bearer");
+        when(config.getConfluenceEmail()).thenReturn("user@example.com");
+        when(config.getConfluenceApiToken()).thenReturn("raw-pat-token");
+
+        assertReady(byName(ConfigDoctor.diagnose(config)), "confluence");
+    }
+
+    @Test
+    public void testConfluenceBearerIgnoresLegacyTokenOnly() {
+        // Under Bearer the legacy CONFLUENCE_LOGIN_PASS_TOKEN is ignored — only CONFLUENCE_API_TOKEN counts
+        ApplicationConfiguration config = emptyConfig();
+        when(config.getConfluenceBasePath()).thenReturn("https://conf.example.com");
+        when(config.getConfluenceAuthType()).thenReturn("Bearer");
+        when(config.getConfluenceLoginPassToken()).thenReturn("raw-legacy-pat");
+
+        Map<String, ConfigDoctor.CheckResult> results = byName(ConfigDoctor.diagnose(config));
+        assertIncomplete(results, "confluence");
+        List<String> missing = results.get("confluence").getMissing();
+        assertEquals(1, missing.size());
+        assertEquals(PropertyReader.CONFLUENCE_API_TOKEN, missing.get(0));
+    }
+
+    @Test
     public void testConfluenceLoginPassTokenStillNeedsTheBasePath() {
         ApplicationConfiguration config = emptyConfig();
         when(config.getConfluenceLoginPassToken()).thenReturn("token");
@@ -176,13 +218,14 @@ public class ConfigDoctorCoverageTest {
     }
 
     @Test
-    public void testConfluenceEmailWithoutApiTokenAndNoLoginPassTokenStillReportsTheApiToken() {
+    public void testConfluenceEmailWithoutApiTokenAndNoLoginPassTokenReportsTheCombinedAuthHint() {
         ApplicationConfiguration config = emptyConfig();
         when(config.getConfluenceBasePath()).thenReturn("https://conf.example.com");
         when(config.getConfluenceEmail()).thenReturn("user@example.com");
 
         ConfigDoctor.CheckResult confluence = byName(ConfigDoctor.diagnose(config)).get("confluence");
-        assertEquals(List.of("CONFLUENCE_API_TOKEN"), confluence.getMissing());
+        assertEquals(List.of(PropertyReader.CONFLUENCE_EMAIL + " + " + PropertyReader.CONFLUENCE_API_TOKEN
+                + " or " + PropertyReader.CONFLUENCE_LOGIN_PASS_TOKEN), confluence.getMissing());
     }
 
     @Test
@@ -205,9 +248,10 @@ public class ConfigDoctorCoverageTest {
     }
 
     @Test
-    public void testConfluenceReportsThreeMissingItemsWhenNothingSet() {
+    public void testConfluenceReportsTwoMissingItemsWhenNothingSet() {
+        // CONFLUENCE_BASE_PATH + the combined Basic auth hint (email + API token or legacy var)
         ConfigDoctor.CheckResult confluence = byName(ConfigDoctor.diagnose(emptyConfig())).get("confluence");
-        assertEquals(3, confluence.getMissing().size());
+        assertEquals(2, confluence.getMissing().size());
         assertIncomplete(Map.of("confluence", confluence), "confluence");
     }
 
