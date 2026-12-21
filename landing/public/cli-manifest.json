@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-17T12:37:02.943563Z",
+  "generated_at": "2026-12-21T12:13:15.412652Z",
   "repository": "epam/dm.ai",
   "site_url": "https://dmtools.lab.epam.com",
   "latest": {
-    "version": "v1.7.293",
-    "tag": "v1.7.293",
-    "release_date": "2026-12-17",
-    "download_base": "https://github.com/epam/dm.ai/releases/download/v1.7.293",
+    "version": "v1.7.294",
+    "tag": "v1.7.294",
+    "release_date": "2026-12-21",
+    "download_base": "https://github.com/epam/dm.ai/releases/download/v1.7.294",
     "assets": {
-      "jar": "dmtools-v1.7.293-all.jar",
+      "jar": "dmtools-v1.7.294-all.jar",
       "install_sh": "install.sh",
       "install_bat": "install.bat",
       "install_ps1": "install.ps1",
@@ -17,16 +17,21 @@
       "checksums": "dmtools-checksums.sha256"
     },
     "checksums_sha256": {
-      "dmtools-v1.7.293-all.jar": "2c7c13e825e5f082b23df13e54baa8d8f266ae4a0428d86afe83121dd1b2ea03",
+      "dmtools-v1.7.294-all.jar": "837df84a934574c181e06362b7ed9b5f7a64621fcda8fb3a879e2f93cd1d977d",
       "install.sh": "8ceebd5dd17b6c896126bd98311a42ff59eb56d0578d131b471d05020cbb3e53",
       "install.bat": "c3b8e597878211433773d22dcc3989a82571ab2c17cea5ebab4821d76ff00f0f",
       "install.ps1": "6e5520e6ea06c8bd0adfea8e039d97b3a288255a72a421ce4374dcfa71b6d193",
-      "dmtools.sh": "bd074e65890c66d3f0bb2dbc24a00cee4fabd59c3d540b253878d4d0ce1bc57a"
+      "dmtools.sh": "8841671bc2e134e39cca47d80bc4b435eef18b2adea9a3f5802419123d56a093"
     },
-    "release_notes_url": "https://dmtools.lab.epam.com/releases/v1.7.293/",
-    "changelog_excerpt": "# 🚀 DMTools Release v1.7.293\n\n## 📝 What's Changed\n\nFull diff: [v1.7.292...v1.7.293](https://github.com/epam/dm.ai/compare/v1.7.292...v1.7.293)\n\n### 🚀 Features\n- Support authenticated pack registries, custom headers, and private GitHub Releases (#929) (e91cf55d)\n\n---\n\nThis release includes the **DMTools CLI** and **Agent Skill** for enterprise dark-factory orchestration across MCP tools, AI agents, and delivery workflows.\n\n## 📦 What's Included\n\n### 🖥️ DMTools CLI\n- **Command-line interface** for DMTools operations\n- **Java-based** automation and integration tools\n- **Cross-platform install scripts** for easy setup (`install`, `install.sh`, `install.bat`, `install.ps1`)\n- **Wrapper script** (`dmtools.sh`)\n\n### 🤖 DMTools Agent Skill\n- **AI assistant skill** for MCP, AI agents, and generative-ai-friendly DMTools workflows in Cursor, Claude, Codex, and other Agent Skills compatible systems\n- **Complete DMtools documentation** (67+ MCP tools, JavaScript agent development, and configuration guides)\n- **Cross-platform support** (works with all major AI coding assistants)\n\n## 🎯 Quick Start\n\n### Install DMTools CLI\n\n**macOS / Linux / Git Bash:**\n```bash\ncurl -fsSL https://github.com/epam/dm.ai/releases/latest/download/install.sh | bash\n```\n\n**Windows (PowerShell):**\n```powershell\nirm https://github.com/epam/dm.ai/releases/latest/download/install.ps1 | iex\n```\n\n### Install DMTools Agent Skill\n\n**macOS / Linux / Git Bash:**\n```bash\ncurl -fsSL https://github.com/epam/dm.ai/releases/download/v1.7.293/skill-install.sh | bash\n```\n\n**Windows (PowerShell):**\n```powershell\nirm https://github.com/epam/dm.ai/releases/download/v1.7.293/skill-install.ps1 | iex\n```\n\n**Focused skill install:**\n```bash\ncurl -fsSL https://github.com/epam/dm.ai/releases/download/v1.7.293/skill-install.sh | bash -s -- --skills jira,github\n```\n\n**Focused packages:**\n- `dmtools-jira-skill.zip` → `/dmtools-jira`\n- `dmtools-github-skill.zip` → `/dmtools-github`\n- `dmtools-ado-skill.zip` → `/dmtools-ado`\n- `dmtoo..."
+    "release_notes_url": "https://dmtools.lab.epam.com/releases/v1.7.294/",
+    "changelog_excerpt": "# 🚀 DMTools Release v1.7.294\n\n## 📝 What's Changed\n\nFull diff: [v1.7.293...v1.7.294](https://github.com/epam/dm.ai/compare/v1.7.293...v1.7.294)\n\n### 🚀 Features\n- Support global ~/.dmtools/dmtools.env and ~/.dmtools/env fallback (#945) (c47dec85)\n\n### 📦 Dependencies\n- Auth (#941) (51db4c69)\n- Bump gradle/actions/setup-gradle from 6.4.1 to 6.5.0 (#935) (751bfecb)\n- Bump semver from 6.3.1 to 6.3.2 in /landing (#936) (b1f2757b)\n- Bump versions.poi from 6.0.0 to 6.0.1 (#940) (1b2b13c4)\n- Google-auth-library-oauth2-http (#942) (172b0a3b)\n- Google-cloud-core (#937) (a8ab5bc1)\n- Jackson-databind (#943) (f56755f5)\n- Json from 20260814 to 20261213 (#939) (de1f610b)\n- Regions (#938) (dbbc9587)\n\n### 🛠 Maintenance\n- Update coverage badge (#931) (383e9154)\n- Update site data for v1.7.293 (#932) (c9d64674)\n\n---\n\nThis release includes the **DMTools CLI** and **Agent Skill** for enterprise dark-factory orchestration across MCP tools, AI agents, and delivery workflows.\n\n## 📦 What's Included\n\n### 🖥️ DMTools CLI\n- **Command-line interface** for DMTools operations\n- **Java-based** automation and integration tools\n- **Cross-platform install scripts** for easy setup (`install`, `install.sh`, `install.bat`, `install.ps1`)\n- **Wrapper script** (`dmtools.sh`)\n\n### 🤖 DMTools Agent Skill\n- **AI assistant skill** for MCP, AI agents, and generative-ai-friendly DMTools workflows in Cursor, Claude, Codex, and other Agent Skills compatible systems\n- **Complete DMtools documentation** (67+ MCP tools, JavaScript agent development, and configuration guides)\n- **Cross-platform support** (works with all major AI coding assistants)\n\n## 🎯 Quick Start\n\n### Install DMTools CLI\n\n**macOS / Linux / Git Bash:**\n```bash\ncurl -fsSL https://github.com/epam/dm.ai/releases/latest/download/install.sh | bash\n```\n\n**Windows (PowerShell):**\n```powershell\nirm https://github.com/epam/dm.ai/releases/latest/download/install.ps1 | iex\n```\n\n### Install DMTools Agent Skill\n\n**macOS / Linux / Git Bash:**\n```bash\ncurl -fsSL ht..."
   },
   "releases": [
+    {
+      "version": "v1.7.294",
+      "date": "2026-12-21",
+      "release_notes_url": "https://dmtools.lab.epam.com/releases/v1.7.294/"
+    },
     {
       "version": "v1.7.293",
       "date": "2026-12-17",
@@ -271,11 +276,6 @@
       "version": "v1.7.241",
       "date": "2026-08-11",
       "release_notes_url": "https://dmtools.lab.epam.com/releases/v1.7.241/"
-    },
-    {
-      "version": "v1.7.240",
-      "date": "2026-08-07",
-      "release_notes_url": "https://dmtools.lab.epam.com/releases/v1.7.240/"
     }
   ]
 }
