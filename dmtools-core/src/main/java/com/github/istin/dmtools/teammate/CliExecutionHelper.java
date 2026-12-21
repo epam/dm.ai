@@ -585,17 +585,25 @@ public class CliExecutionHelper {
             return new CliCommandsOutcome(cliResponses, false, null, null);
         }
 
-        // Load environment variables from dmtools.env for CLI tools like cursor-agent
+        // Seed global ~/.dmtools/{env,dmtools.env} defaults first (for keys absent from OS env),
+        // then overlay local dmtools.env for CLI tools like cursor-agent / run-agent.sh.
+        Map<String, String> envVars = new java.util.HashMap<>();
+        for (Map.Entry<String, String> entry : PropertyReader.loadGlobalEnvVariables().entrySet()) {
+            String existing = System.getenv(entry.getKey());
+            if (existing == null || existing.isEmpty()) {
+                envVars.put(entry.getKey(), entry.getValue());
+            }
+        }
         if (envVariablesFile == null) {
             envVariablesFile = workingDirectory.resolve("dmtools.env").toString();
         }
-        Map<String, String> envVars = CommandLineUtils.loadEnvironmentFromFile(envVariablesFile);
-        if (!envVars.isEmpty()) {
-            logger.info("Loaded {} environment variables from dmtools.env", envVars.size());
-            // Log if CURSOR_API_KEY is available (without revealing the key)
-            if (envVars.containsKey("CURSOR_API_KEY")) {
-                logger.info("CURSOR_API_KEY found in environment (length: {})", envVars.get("CURSOR_API_KEY").length());
-            }
+        Map<String, String> localEnvVars = CommandLineUtils.loadEnvironmentFromFile(envVariablesFile);
+        if (!localEnvVars.isEmpty()) {
+            envVars.putAll(localEnvVars);
+            logger.info("Loaded {} environment variables from dmtools.env", localEnvVars.size());
+        }
+        if (envVars.containsKey("CURSOR_API_KEY")) {
+            logger.info("CURSOR_API_KEY found in environment (length: {})", envVars.get("CURSOR_API_KEY").length());
         }
 
         // Merge per-job envVariables overrides (from JSON config) into the subprocess env.

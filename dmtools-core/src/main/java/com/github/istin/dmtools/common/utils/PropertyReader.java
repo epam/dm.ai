@@ -157,6 +157,7 @@ public class PropertyReader {
   static void resetForTesting() {
     prop = null;
     envFileProps = null;
+    globalEnvFileProps = null;
     projectRoot = null;
   }
 
@@ -167,6 +168,7 @@ public class PropertyReader {
 
   private static volatile Properties prop;
   private static volatile Properties envFileProps;
+  private static volatile Properties globalEnvFileProps;
   private static volatile Path projectRoot = null;
 
   /**
@@ -255,6 +257,71 @@ public class PropertyReader {
     }
   }
 
+  /**
+   * Resolves the global DMTools configuration directory: {@code DMTOOLS_INSTALL_DIR}
+   * (when set via system property or environment variable), else {@code ~/.dmtools}.
+   */
+  public static Path resolveGlobalDmtoolsDir() {
+    String customDir = System.getProperty("DMTOOLS_INSTALL_DIR");
+    if (customDir == null || customDir.trim().isEmpty()) {
+      customDir = System.getenv("DMTOOLS_INSTALL_DIR");
+    }
+    if (customDir != null && !customDir.trim().isEmpty()) {
+      return Paths.get(customDir.trim());
+    }
+    String userHome = System.getProperty("user.home");
+    if (userHome == null || userHome.trim().isEmpty()) {
+      userHome = System.getenv("HOME");
+    }
+    if (userHome == null || userHome.trim().isEmpty()) {
+      return null;
+    }
+    return Paths.get(userHome.trim(), ".dmtools");
+  }
+
+  /**
+   * Loads global user-level properties from {@code ~/.dmtools/dmtools.env} and
+   * {@code ~/.dmtools/env} (respecting {@code DMTOOLS_INSTALL_DIR}).
+   * Both files are merged when present, with {@code dmtools.env} taking precedence
+   * over {@code env} for duplicate keys.
+   */
+  public static Map<String, String> loadGlobalEnvVariables() {
+    Path globalDir = resolveGlobalDmtoolsDir();
+    if (globalDir == null) {
+      return Collections.emptyMap();
+    }
+    Map<String, String> merged = new LinkedHashMap<>();
+    for (String fileName : new String[]{"env", "dmtools.env"}) {
+      Path candidate = globalDir.resolve(fileName);
+      if (Files.exists(candidate) && Files.isRegularFile(candidate)) {
+        try {
+          Map<String, String> loaded = CommandLineUtils.loadEnvironmentFromFile(candidate.toString());
+          if (!loaded.isEmpty()) {
+            merged.putAll(loaded);
+            logger.debug("Loaded {} properties from global env file: {}", loaded.size(), candidate);
+          }
+        } catch (Exception e) {
+          logger.warn("Failed to load global env file {}: {}", candidate, e.getMessage());
+        }
+      }
+    }
+    return merged;
+  }
+
+  private static void loadGlobalEnvFileProperties() {
+    if (globalEnvFileProps != null) {
+      return;
+    }
+    synchronized (PropertyReader.class) {
+      if (globalEnvFileProps != null) {
+        return;
+      }
+      Properties global = new Properties();
+      loadGlobalEnvVariables().forEach(global::setProperty);
+      globalEnvFileProps = global;
+    }
+  }
+
   public String getValue(String propertyKey) {
     // Priority 0: Thread-local overrides (set per-job via envVariables params)
     Map<String, String> overrides = THREAD_LOCAL_OVERRIDES.get();
@@ -335,7 +402,19 @@ public class PropertyReader {
     }
     
     // Priority 3: System environment variables
-    return System.getenv(propertyKey);
+    String envValue = System.getenv(propertyKey);
+    if (envValue != null && !envValue.isEmpty()) {
+      return envValue;
+    }
+
+    // Priority 4: Global ~/.dmtools/dmtools.env and ~/.dmtools/env fallback
+    loadGlobalEnvFileProperties();
+    property = globalEnvFileProps.getProperty(propertyKey);
+    if (property != null && !property.isEmpty()) {
+      return property;
+    }
+
+    return envValue;
   }
 
   public String getValue(String propertyKey, String defaultValue) {

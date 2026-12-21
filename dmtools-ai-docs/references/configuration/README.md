@@ -4,10 +4,10 @@
 
 DMtools uses a hierarchical configuration system with multiple sources. Configuration is loaded in priority order (highest to lowest):
 
-1. **Environment Variables** - Set in your shell or system
-2. **dmtools.env** - Local configuration file (current directory)
-3. **dmtools-local.env** - User-specific configuration
-4. **application.properties** - Server configuration (Spring Boot)
+1. **Project `dmtools.env` / `.env`** - Local configuration file in project root or current working directory
+2. **Environment Variables** - Set in your shell or CI/CD system
+3. **Global `~/.dmtools/dmtools.env` or `~/.dmtools/env`** - User-wide shared defaults across all repositories
+4. **`application.properties`** - Server configuration (Spring Boot)
 
 ## 🔧 Configuration Methods
 
@@ -51,13 +51,14 @@ SOURCE_REPO_PATH=/path/to/local/repo
 FIGMA_ACCESS_TOKEN=your-figma-token
 ```
 
-### Method 3: dmtools-local.env (User-specific)
+### Method 3: Global `~/.dmtools/dmtools.env` or `~/.dmtools/env` (Shared Across Repositories)
 
-For personal settings that shouldn't be committed:
+For personal credentials and shared settings across multiple repositories (never committed to git, overridden by any project-local `dmtools.env` or OS environment variable):
 
 ```bash
-# ~/.dmtools/dmtools-local.env
-# Personal tokens and keys
+# ~/.dmtools/dmtools.env (or ~/.dmtools/env)
+# Shared personal tokens and defaults across all projects
+JIRA_BASE_PATH=https://company.atlassian.net
 JIRA_LOGIN_PASS_TOKEN=your_personal_token
 GEMINI_API_KEY=your_personal_key
 ```
