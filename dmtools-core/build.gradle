@@ -49,7 +49,7 @@ dependencies {
     testRuntimeOnly "org.junit.vintage:junit-vintage-engine:${versions.junit}"
 
     // Core dependencies
-    api 'org.json:json:20260814'
+    api 'org.json:json:20261213'
     api 'com.squareup.okhttp3:okhttp:5.5.1'
     api 'org.apache.commons:commons-lang3:3.22.0'
     api 'com.thedeanda:lorem:2.2'
