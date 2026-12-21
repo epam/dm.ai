@@ -2,7 +2,7 @@
 
 ## 🎯 Overview
 
-DMtools provides 52 MCP tools for Jira integration, enabling automated ticket management, test case generation, and workflow automation.
+DMtools provides 71 MCP tools for Jira integration, enabling automated ticket management, test case generation, and workflow automation.
 
 If you only need the Jira-focused AI assistant package, install `/dmtools-jira` with the instructions in [../../installation/README.md#install-only-the-skills-you-need](../../installation/README.md#install-only-the-skills-you-need).
 
@@ -15,7 +15,9 @@ If you only need the Jira-focused AI assistant package, install `/dmtools-jira` 
 3. Give it a descriptive name: "DMtools Integration"
 4. Copy the token immediately (shown only once)
 
-### Step 2: Encode Credentials
+### Step 2: Encode Credentials (Basic authentication only)
+
+> Skip this step for **Bearer** authentication — the token is used as-is, no encoding needed.
 
 ```bash
 # Format: email:token
@@ -30,26 +32,38 @@ echo -n "your.email@company.com:ATATT3xFfGF0..." | base64
 Add to your `dmtools.env`:
 
 ```bash
-# Jira Configuration
+# Jira Configuration (Basic — Atlassian Cloud email + API token)
 JIRA_BASE_PATH=https://yourcompany.atlassian.net
 JIRA_LOGIN_PASS_TOKEN=eW91ci5lbWFpbEBjb21wYW55LmNvbTpBVEFUVDN4RmZHRjA...
 JIRA_AUTH_TYPE=Basic
 ```
 
+**Bearer authentication** (e.g. a raw Data Center personal access token) — no base64 encoding and no `JIRA_EMAIL` required:
+
+```bash
+# Jira Configuration (Bearer — Data Center PAT or OAuth access token; NOT an Atlassian Cloud "ATT..." API token)
+JIRA_BASE_PATH=https://jira.mycompany.com   # Data Center URL
+JIRA_API_TOKEN=<raw PAT>
+JIRA_AUTH_TYPE=Bearer
+# Atlassian Cloud (https://<site>.atlassian.net) does not accept raw Bearer tokens — use Basic there.
+```
+
 ## 🔧 Configuration Variables
 
-### Required Variables
+### Credentials (choose one path)
 
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `JIRA_BASE_PATH` | Your Jira instance URL | `https://company.atlassian.net` |
-| `JIRA_LOGIN_PASS_TOKEN` | Base64 encoded email:token | `base64(email:token)` |
+| `JIRA_API_TOKEN` | Raw Jira API token. With `JIRA_AUTH_TYPE=Bearer` it is sent as-is (`Authorization: Bearer <token>`, no `JIRA_EMAIL` needed); with `Basic` it is combined with `JIRA_EMAIL` and auto base64-encoded | `ATATT3xFfGF0...` |
+| `JIRA_EMAIL` | Account email — required for `Basic`, not required for `Bearer` | `your.email@company.com` |
+| `JIRA_LOGIN_PASS_TOKEN` | Legacy pre-encoded credential — the final `base64(email:token)` string used with `Basic` auth (e.g. from `echo -n "email:token" | base64`). Fallback when the `JIRA_EMAIL` + `JIRA_API_TOKEN` pair is incomplete. Not intended for `Bearer` — set `JIRA_API_TOKEN` instead | `base64(email:token)` |
 
 ### Optional Variables
 
 | Variable | Description | Example | Default |
 |----------|-------------|---------|---------|
-| `JIRA_AUTH_TYPE` | Authentication method | `Basic` or `Bearer` | `Basic` |
+| `JIRA_AUTH_TYPE` | Authentication method — `Bearer` sends the raw token from `JIRA_API_TOKEN`, `Basic` sends base64(`email:token`) | `Basic` or `Bearer` | `Basic` |
 | `JIRA_CLOUD` | Set to any value to use cloud-specific APIs | `true` | Not set |
 | `JIRA_FIELDS_MAPPING` | Custom field mappings | `customfield_10001:StoryPoints` | None |
 | `JIRA_DEFAULT_PROJECT` | Default project key | `PROJ` | None |
@@ -111,7 +125,7 @@ JIRA_PREFERRED_FIELDS=customfield_10002:EpicLink
 
 ## 📋 Available Jira MCP Tools
 
-**Complete Jira tools**: See [../../mcp-tools/jira-tools.md](../../mcp-tools/jira-tools.md) for all 52 Jira MCP tools with detailed parameters.
+**Complete Jira tools**: See [../../mcp-tools/jira-tools.md](../../mcp-tools/jira-tools.md) for all 71 Jira MCP tools with detailed parameters.
 
 **All MCP tools**: See [../../mcp-tools/README.md](../../mcp-tools/README.md) for complete reference across all integrations.
 
@@ -235,23 +249,24 @@ dmtools TestCasesGenerator --inputJql "key = PROJ-123"
 ```
 
 ```bash
-dmtools jira_bulk_create_stories PROJ --data @stories.json
+# No bulk-creation tool exists: create tickets one call at a time, e.g.
+dmtools jira_create_ticket_basic PROJ Story "Implement user login" "As a user, I want to log in..."
 ```
 
 ### Example 3: Workflow Automation
 
 ```javascript
-// agents/js/jiraWorkflow.js
+# agents/js/jiraWorkflow.js
 function action(params) {
     // Get all open bugs
     const bugs = jira_search_by_jql("project = PROJ AND issuetype = Bug AND status = Open");
 
     for (const bug of bugs) {
         // Add label
-        jira_update_labels(bug.key, "needs-review");
+        jira_add_label(bug.key, "needs-review");
 
         // Assign to QA lead
-        jira_assign_ticket(bug.key, "qa.lead@company.com");
+        jira_assign_ticket_to(bug.key, "5f8ed0a1c2b3d4e5f6a7b8c9"); // Jira accountId, not email
 
         // Add comment
         jira_post_comment(bug.key, "Assigned for review in current sprint");
@@ -265,12 +280,11 @@ function action(params) {
 
 ### 1. Token Security
 
-```bash
-# Never commit tokens
-echo "dmtools.env" >> .gitignore
-
-# Use environment variables in CI/CD
-export JIRA_LOGIN_PASS_TOKEN=${{ secrets.JIRA_TOKEN }}
+```yaml
+# Use environment variables in CI/CD, e.g. in a GitHub Actions workflow (.github/workflows/dmtools.yml):
+env:
+  JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+  JIRA_API_TOKEN: ${{ secrets.JIRA_TOKEN }}
 ```
 
 ### 2. Restrict Token Permissions
@@ -307,8 +321,15 @@ dmtools jira_get_ticket PROJ-1
 echo -n "your.email@company.com:token" | base64
 # Make sure no newline at the end
 
-# Try Basic auth:
+# Try Basic auth explicitly (Basic needs JIRA_EMAIL + JIRA_API_TOKEN, or the legacy var):
 JIRA_AUTH_TYPE=Basic dmtools jira_get_ticket PROJ-1
+
+# Basic needs base64(email:token); Bearer needs the raw token — switching to Basic
+# requires JIRA_EMAIL + JIRA_API_TOKEN (with only JIRA_API_TOKEN set, Basic yields no credential).
+
+# Using Bearer auth? JIRA_API_TOKEN must be the RAW token (never base64-encoded):
+# JIRA_AUTH_TYPE=Bearer + JIRA_API_TOKEN=<raw PAT>  (JIRA_EMAIL not required)
+# A base64 value sent as a Bearer credential is rejected by the server.
 ```
 
 ### SSL Certificate Issues
@@ -339,27 +360,12 @@ sleep 1  # Between API calls
 # Error: Field 'customfield_10001' does not exist
 
 # List all fields:
-dmtools jira_get_fields
+dmtools jira_get_fields PROJ
 
 # Find correct field ID and update mapping
 ```
 
 ## 📚 Advanced Configuration
-
-### Multiple Jira Instances
-
-```bash
-# Production
-JIRA_PROD_BASE_PATH=https://prod.atlassian.net
-JIRA_PROD_TOKEN=...
-
-# Staging
-JIRA_STAGE_BASE_PATH=https://stage.atlassian.net
-JIRA_STAGE_TOKEN=...
-
-# Switch via environment variable:
-JIRA_ENV=PROD dmtools jira_get_ticket PROJ-123
-```
 
 ### Proxy Configuration
 

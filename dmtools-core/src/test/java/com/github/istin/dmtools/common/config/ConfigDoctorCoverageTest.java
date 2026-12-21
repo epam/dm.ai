@@ -3,6 +3,7 @@
 
 package com.github.istin.dmtools.common.config;
 
+import com.github.istin.dmtools.common.utils.PropertyReader;
 import org.junit.Test;
 import org.mockito.stubbing.Answer;
 
@@ -123,6 +124,64 @@ public class ConfigDoctorCoverageTest {
         when(config.getJiraLoginPassToken()).thenReturn("legacy-token");
 
         assertReady(byName(ConfigDoctor.diagnose(config)), "jira");
+    }
+
+    @Test
+    public void testJiraReadyWithBearerTokenOnly() {
+        // Bearer auth needs only JIRA_API_TOKEN — no JIRA_EMAIL (epam/dm.ai#910)
+        ApplicationConfiguration config = emptyConfig();
+        when(config.getJiraBasePath()).thenReturn("https://jira.example.com");
+        when(config.getJiraAuthType()).thenReturn("Bearer");
+        when(config.getJiraApiToken()).thenReturn("raw-pat-token");
+
+        assertReady(byName(ConfigDoctor.diagnose(config)), "jira");
+    }
+
+    @Test
+    public void testJiraBearerWithoutTokenReportsOnlyApiTokenMissing() {
+        ApplicationConfiguration config = emptyConfig();
+        when(config.getJiraBasePath()).thenReturn("https://jira.example.com");
+        when(config.getJiraAuthType()).thenReturn("Bearer");
+
+        Map<String, ConfigDoctor.CheckResult> results = byName(ConfigDoctor.diagnose(config));
+        assertIncomplete(results, "jira");
+        List<String> missing = results.get("jira").getMissing();
+        assertEquals(1, missing.size());
+        assertEquals(PropertyReader.JIRA_API_TOKEN, missing.get(0));
+    }
+
+    @Test
+    public void testJiraBearerIgnoresLegacyTokenOnly() {
+        // Under Bearer the legacy JIRA_LOGIN_PASS_TOKEN is ignored — only JIRA_API_TOKEN counts
+        ApplicationConfiguration config = emptyConfig();
+        when(config.getJiraBasePath()).thenReturn("https://jira.example.com");
+        when(config.getJiraAuthType()).thenReturn("Bearer");
+        when(config.getJiraLoginPassToken()).thenReturn("raw-legacy-pat");
+
+        Map<String, ConfigDoctor.CheckResult> results = byName(ConfigDoctor.diagnose(config));
+        assertIncomplete(results, "jira");
+        List<String> missing = results.get("jira").getMissing();
+        assertEquals(1, missing.size());
+        assertEquals(PropertyReader.JIRA_API_TOKEN, missing.get(0));
+    }
+
+    @Test
+    public void testJiraStatusIsAuthTypeAware() {
+        ApplicationConfiguration bearerConfig = emptyConfig();
+        when(bearerConfig.getJiraBasePath()).thenReturn("https://jira.example.com");
+        when(bearerConfig.getJiraAuthType()).thenReturn("Bearer");
+        when(bearerConfig.getJiraApiToken()).thenReturn("raw-pat-token");
+
+        ConfigDoctor.CheckResult bearer = byName(ConfigDoctor.diagnose(bearerConfig)).get("jira");
+        assertEquals("Bearer Jira authentication configured", bearer.getStatus());
+
+        ApplicationConfiguration basicConfig = emptyConfig();
+        when(basicConfig.getJiraBasePath()).thenReturn("https://jira.example.com");
+        when(basicConfig.getJiraEmail()).thenReturn("user@example.com");
+        when(basicConfig.getJiraApiToken()).thenReturn("token");
+
+        ConfigDoctor.CheckResult basic = byName(ConfigDoctor.diagnose(basicConfig)).get("jira");
+        assertEquals("Basic Jira authentication configured", basic.getStatus());
     }
 
     @Test

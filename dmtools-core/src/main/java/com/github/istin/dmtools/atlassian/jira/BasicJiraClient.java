@@ -62,19 +62,10 @@ public class BasicJiraClient extends JiraClient<Ticket> {
     static {
         PropertyReader propertyReader = new PropertyReader();
         BASE_PATH = propertyReader.getJiraBasePath();
-        String jiraLoginPassToken = propertyReader.getJiraLoginPassToken();
-        if (jiraLoginPassToken == null || jiraLoginPassToken.isEmpty()) {
-            String email = propertyReader.getJiraEmail();
-            String token = propertyReader.getJiraApiToken();
-            if (email != null && token != null) {
-                String credentials = email.trim() + ":" + token.trim();
-                TOKEN = Base64.getEncoder().encodeToString(credentials.getBytes());
-            } else {
-                TOKEN = jiraLoginPassToken;
-            }
-        } else {
-            TOKEN = jiraLoginPassToken;
-        }
+        // Delegate token resolution to the shared PropertyReader logic: it handles Bearer auth
+        // (raw JIRA_API_TOKEN, no base64), Basic (base64 email:token) and the legacy
+        // JIRA_LOGIN_PASS_TOKEN property (epam/dm.ai#910).
+        TOKEN = propertyReader.getJiraLoginPassToken();
         AUTH_TYPE = propertyReader.getJiraAuthType();
         IS_JIRA_LOGGING_ENABLED = propertyReader.isJiraLoggingEnabled();
         IS_JIRA_CLEAR_CACHE = propertyReader.isJiraClearCache();

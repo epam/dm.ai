@@ -384,6 +384,15 @@ public class PropertyReader {
   }
 
   public String getJiraLoginPassToken() {
+    String authType = getJiraAuthType();
+
+    // Under Bearer auth the credential comes ONLY from JIRA_API_TOKEN (raw, no base64;
+    // JIRA_EMAIL not required) — the legacy JIRA_LOGIN_PASS_TOKEN property is ignored
+    if ("Bearer".equalsIgnoreCase(authType)) {
+      String apiToken = getJiraApiToken();
+      return (apiToken == null || apiToken.trim().isEmpty()) ? null : apiToken.trim();
+    }
+
     // Priority 1: Use separate email and API token if both are available
     String email = getJiraEmail();
     String apiToken = getJiraApiToken();
