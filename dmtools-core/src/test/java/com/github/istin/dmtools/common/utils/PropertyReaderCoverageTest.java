@@ -156,6 +156,49 @@ class PropertyReaderCoverageTest {
     }
 
     @Test
+    @DisplayName("getValue() loads global ~/.dmtools/env and ~/.dmtools/dmtools.env fallback with local precedence")
+    void testGlobalEnvFilesFallbackAndPrecedence(@TempDir Path tempDir) throws IOException {
+        Path globalDir = tempDir.resolve("global-dmtools");
+        Files.createDirectories(globalDir);
+        Files.writeString(globalDir.resolve("env"),
+            "DMTOOLS_GLOBAL_ONLY_ENV=from-global-env\n" +
+            "DMTOOLS_GLOBAL_BOTH=from-global-env\n" +
+            "DMTOOLS_LOCAL_WINS=from-global-env\n");
+        Files.writeString(globalDir.resolve("dmtools.env"),
+            "DMTOOLS_GLOBAL_BOTH=from-global-dmtools-env\n" +
+            "DMTOOLS_GLOBAL_DMTOOLS_ONLY=from-global-dmtools-env\n" +
+            "DMTOOLS_LOCAL_WINS=from-global-dmtools-env\n");
+
+        Path projectDir = tempDir.resolve("project");
+        Files.createDirectories(projectDir);
+        Files.writeString(projectDir.resolve("settings.gradle"), "rootProject.name = 'test'");
+        Files.writeString(projectDir.resolve("dmtools.env"),
+            "DMTOOLS_LOCAL_WINS=from-local-project\n");
+
+        String prevInstallDir = System.getProperty("DMTOOLS_INSTALL_DIR");
+        try {
+            System.setProperty("DMTOOLS_INSTALL_DIR", globalDir.toString());
+            System.setProperty("user.dir", projectDir.toString());
+            PropertyReader.resetForTesting();
+
+            PropertyReader reader = new PropertyReader();
+            assertEquals("from-global-env", reader.getValue("DMTOOLS_GLOBAL_ONLY_ENV"));
+            assertEquals("from-global-dmtools-env", reader.getValue("DMTOOLS_GLOBAL_DMTOOLS_ONLY"));
+            assertEquals("from-global-dmtools-env", reader.getValue("DMTOOLS_GLOBAL_BOTH"),
+                "~/.dmtools/dmtools.env takes precedence over ~/.dmtools/env when both exist");
+            assertEquals("from-local-project", reader.getValue("DMTOOLS_LOCAL_WINS"),
+                "Project-local dmtools.env overrides global ~/.dmtools/{env,dmtools.env}");
+        } finally {
+            if (prevInstallDir == null) {
+                System.clearProperty("DMTOOLS_INSTALL_DIR");
+            } else {
+                System.setProperty("DMTOOLS_INSTALL_DIR", prevInstallDir);
+            }
+            PropertyReader.resetForTesting();
+        }
+    }
+
+    @Test
     @DisplayName("getValue() returns null for a key absent from all sources")
     void testGetValueMissingEverywhere(@TempDir Path tempDir) throws IOException {
         Files.write(tempDir.resolve("settings.gradle"), "rootProject.name = 'test'".getBytes(StandardCharsets.UTF_8));

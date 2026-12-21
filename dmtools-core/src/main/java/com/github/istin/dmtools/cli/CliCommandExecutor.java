@@ -369,7 +369,16 @@ public class CliCommandExecutor {
         }
         envVars.put("PATH", extendedPath);
         
-        // Load from dmtools.env file if it exists
+        // Load global ~/.dmtools/{env,dmtools.env} defaults first (only for keys not already in OS env)
+        Map<String, String> globalEnvVars = PropertyReader.loadGlobalEnvVariables();
+        for (Map.Entry<String, String> entry : globalEnvVars.entrySet()) {
+            String existing = System.getenv(entry.getKey());
+            if (existing == null || existing.isEmpty()) {
+                envVars.put(entry.getKey(), entry.getValue());
+            }
+        }
+
+        // Load from local dmtools.env file if it exists (overrides OS env and global env)
         Path envFilePath = Paths.get(workingDirectory.getAbsolutePath(), "dmtools.env");
         
         if (Files.exists(envFilePath)) {
@@ -377,9 +386,8 @@ public class CliCommandExecutor {
             Map<String, String> fileEnvVars = CommandLineUtils.loadEnvironmentFromFile(envFilePath.toString());
             envVars.putAll(fileEnvVars);
         } else {
-            logger.debug("No dmtools.env file found in working directory: {}. Continuing with system environment.", workingDirectory.getAbsolutePath());
+            logger.debug("No dmtools.env file found in working directory: {}. Continuing with global/system environment.", workingDirectory.getAbsolutePath());
         }
-
         // Per-job envVariables (agent JSON) take highest precedence — also for commands run
         // from JS actions via cli_execute_command (quality gates, git ops, etc.), not just the
         // main CLI agent subprocess (CliExecutionHelper already applies them there).
