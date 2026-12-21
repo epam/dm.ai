@@ -21,7 +21,7 @@ def versions = [
         junit       : '6.1.3',
         jackson     : '2.23.1',
         jackson3    : '3.2.4',
-        poi         : '6.0.0',
+        poi         : '6.0.1',
         flexmark    : '0.64.8'
 ]
 
