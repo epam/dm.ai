@@ -46,6 +46,7 @@ import {
   isSetupArtifactEnabled,
   SETUP_ARTIFACT_ZIP_PATH,
   SETUP_ARTIFACT_SIDECAR_PATH,
+  SETUP_PACKS_DIR,
 } from '../src/lib/factory.ts';
 import { fetchSetupArtifact } from '../src/lib/factory-artifact.ts';
 
@@ -1576,12 +1577,33 @@ describe('FA Universal Agent & Project Memory options', () => {
 describe('Setup via committed artifact (local mode)', () => {
   const ZIP_BYTES: Uint8Array<ArrayBuffer> = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x0a, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]);
   const ASSET_NAME = 'factory-setup-20261217162736.zip';
+  const PACK_AGENTS = ['bug_development', 'story_development', 'pr_review', 'pr_rework'] as const;
+  const PACK_VERSIONS: Record<(typeof PACK_AGENTS)[number], string> = {
+    bug_development: '0.1.416',
+    story_development: '0.1.416',
+    pr_review: '0.1.415',
+    pr_rework: '0.1.415',
+  };
+  const RUNNER_PACK_PATHS: Array<[string, string]> = [
+    ['.dmtools/runners/fa-bug-dev.json', `bug_development-${PACK_VERSIONS.bug_development}`],
+    ['.dmtools/runners/fa-story-dev.json', `story_development-${PACK_VERSIONS.story_development}`],
+    ['.dmtools/runners/fa-review.json', `pr_review-${PACK_VERSIONS.pr_review}`],
+    ['.dmtools/runners/fa-rework.json', `pr_rework-${PACK_VERSIONS.pr_rework}`],
+  ];
+  const packBytes = (agent: string): Uint8Array<ArrayBuffer> =>
+    Uint8Array.from([0x50, 0x4b, agent.length, ...Array.from(agent, (ch) => ch.charCodeAt(0))]);
 
   const toHex = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
     Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 
   const artifact = async () => {
     const sha = await toHex(ZIP_BYTES);
+    const packs = await Promise.all(PACK_AGENTS.map(async (agent) => ({
+      agent,
+      version: PACK_VERSIONS[agent],
+      base64: Buffer.from(packBytes(agent)).toString('base64'),
+      sidecar: `${await toHex(packBytes(agent))}  ${agent}-${PACK_VERSIONS[agent]}.zip\n`,
+    })));
     return {
       name: ASSET_NAME,
       releaseTag: 'agents-rel-20261217-162739',
@@ -1589,6 +1611,8 @@ describe('Setup via committed artifact (local mode)', () => {
       sha256: sha,
       sidecar: `${sha}  ${ASSET_NAME}\n`,
       base64: Buffer.from(ZIP_BYTES).toString('base64'),
+      catalog: JSON.stringify(Object.fromEntries(PACK_AGENTS.map((a) => [a, PACK_VERSIONS[a]]))),
+      packs,
     };
   };
 
@@ -1613,6 +1637,27 @@ describe('Setup via committed artifact (local mode)', () => {
     assert.equal(sidecar!.encoding, undefined, 'sidecar stays a text file');
     assert.equal(sidecar!.content, `${await toHex(ZIP_BYTES)}  ${ASSET_NAME}\n`, 'sidecar keeps the ORIGINAL asset filename');
 
+    const art = await artifact();
+    for (const pack of art.packs) {
+      const packZip = files.find((f) => f.path === `${SETUP_PACKS_DIR}/${pack.agent}-${pack.version}.zip`);
+      const packSidecar = files.find((f) => f.path === `${SETUP_PACKS_DIR}/${pack.agent}-${pack.version}.zip.sha256`);
+      assert.ok(packZip, `${pack.agent} pack zip must be generated`);
+      assert.equal(packZip!.encoding, 'base64');
+      assert.equal(packZip!.content, pack.base64);
+      assert.ok(packSidecar, `${pack.agent} pack sidecar must be generated`);
+      assert.equal(packSidecar!.content, pack.sidecar, 'pack sidecar keeps the original asset filename');
+    }
+    const catalogFile = files.find((f) => f.path === `${SETUP_PACKS_DIR}/catalog.json`);
+    assert.ok(catalogFile, 'packs catalog.json must be generated');
+    assert.equal(catalogFile!.content, art.catalog);
+
+    for (const [runnerPath, packBase] of RUNNER_PACK_PATHS) {
+      const runner = JSON.parse(files.find((f) => f.path === runnerPath)!.content);
+      assert.equal(runner.parent.path, `${SETUP_PACKS_DIR}/${packBase}.zip`,
+        `${runnerPath} resolves the committed pack zip (form 1)`);
+      assert.ok(!JSON.stringify(runner).includes('@latest'), `${runnerPath} has no @latest registry reference`);
+    }
+
     const ghTeammate = files.find((f) => f.path === '.github/workflows/ai-teammate.yml')!.content;
     assert.match(ghTeammate, /uses:\s*IstiN\/dmtools-agentic-workflows\/\.github\/workflows\/factory-teammate\.yml@main/);
     assert.ok(ghTeammate.includes(
@@ -1633,7 +1678,15 @@ describe('Setup via committed artifact (local mode)', () => {
     const files = renderFiles(offCfg);
     assert.equal(files.some((f) => f.path === SETUP_ARTIFACT_ZIP_PATH), false);
     assert.equal(files.some((f) => f.path === SETUP_ARTIFACT_SIDECAR_PATH), false);
+    assert.equal(files.some((f) => f.path === `${SETUP_PACKS_DIR}/catalog.json`), false);
+    assert.equal(files.some((f) => f.path.startsWith(`${SETUP_PACKS_DIR}/`)), false, 'no pack files in download mode');
     assert.equal(isSetupArtifactEnabled(offCfg), false);
+
+    for (const [runnerPath] of RUNNER_PACK_PATHS) {
+      const runner = JSON.parse(files.find((f) => f.path === runnerPath)!.content);
+      assert.match(runner.parent.path, /@latest$/, `${runnerPath} keeps the registry form in download mode`);
+      assert.ok(!runner.parent.path.includes('.dmtools/packs/'));
+    }
 
     const ghTeammate = files.find((f) => f.path === '.github/workflows/ai-teammate.yml')!.content;
     assert.ok(!ghTeammate.includes('factory_setup_zip'));
@@ -1655,9 +1708,21 @@ describe('Setup via committed artifact (local mode)', () => {
     assert.deepEqual(fallback, legacy, 'ON without artifact bytes renders exactly the legacy file set');
   });
 
-  it('fetchSetupArtifact picks the newest agents-rel release, verifies the sidecar, and keeps the original name', async () => {
+  it('fetchSetupArtifact picks the newest agents-rel release, verifies zip + catalog + the four leg packs', async () => {
     const sha = await toHex(ZIP_BYTES);
     const sidecarText = `${sha}  ${ASSET_NAME}\n`;
+    const catalogText = JSON.stringify(Object.fromEntries(PACK_AGENTS.map((a) => [a, PACK_VERSIONS[a]])));
+    const packAssets = await Promise.all(PACK_AGENTS.map(async (agent) => {
+      const bytes = packBytes(agent);
+      const name = `${agent}-${PACK_VERSIONS[agent]}.zip`;
+      return {
+        name,
+        bytes,
+        sidecarText: `${await toHex(bytes)}  ${name}\n`,
+        url: `https://api.example/pack-${agent}`,
+        sidecarUrl: `https://api.example/pack-${agent}-sidecar`,
+      };
+    }));
     const releases = [
       {
         tag_name: 'agents-rel-20261217-162739',
@@ -1665,6 +1730,11 @@ describe('Setup via committed artifact (local mode)', () => {
           { name: 'sm-0.1.413.zip', size: 1, url: 'https://api.github.com/repos/IstiN/dmtools-agents/releases/assets/99' },
           { name: 'factory-setup-20261217162736.zip', size: ZIP_BYTES.byteLength, url: 'https://api.example/assets-zip' },
           { name: 'factory-setup-20261217162736.zip.sha256', size: sidecarText.length, url: 'https://api.example/assets-sidecar' },
+          { name: 'catalog.json', size: catalogText.length, url: 'https://api.example/assets-catalog' },
+          ...packAssets.flatMap((p) => [
+            { name: p.name, size: p.bytes.byteLength, url: p.url },
+            { name: `${p.name}.sha256`, size: p.sidecarText.length, url: p.sidecarUrl },
+          ]),
         ],
       },
       {
@@ -1679,6 +1749,11 @@ describe('Setup via committed artifact (local mode)', () => {
       if (href.includes('/releases')) return new Response(JSON.stringify(releases), { status: 200 });
       if (href === 'https://api.example/assets-zip') return new Response(ZIP_BYTES, { status: 200 });
       if (href === 'https://api.example/assets-sidecar') return new Response(sidecarText, { status: 200 });
+      if (href === 'https://api.example/assets-catalog') return new Response(catalogText, { status: 200 });
+      for (const pack of packAssets) {
+        if (href === pack.url) return new Response(pack.bytes, { status: 200 });
+        if (href === pack.sidecarUrl) return new Response(pack.sidecarText, { status: 200 });
+      }
       throw new Error(`unexpected fetch ${href}`);
     }) as typeof fetch;
 
@@ -1691,6 +1766,21 @@ describe('Setup via committed artifact (local mode)', () => {
     assert.equal(zip.base64, Buffer.from(ZIP_BYTES).toString('base64'));
     assert.deepEqual(calls.find((c) => c.url === 'https://api.example/assets-zip')?.accept, 'application/octet-stream');
     assert.ok(calls.every((c) => !c.url.includes('/never')), 'only the newest release is touched');
+
+    assert.equal(zip.catalog, catalogText, 'catalog.json carried verbatim');
+    assert.deepEqual(zip.packs.map((p) => [p.agent, p.version]),
+      PACK_AGENTS.map((a) => [a, PACK_VERSIONS[a]]), 'all four leg packs resolved from the catalog');
+    for (const pack of packAssets) {
+      const fetched = zip.packs.find((p) => p.agent === pack.name.replace(/-\d+\.\d+\.\d+\.zip$/, ''))!;
+      assert.ok(fetched, `${pack.name} downloaded`);
+      assert.equal(fetched.base64, Buffer.from(pack.bytes).toString('base64'));
+      assert.equal(fetched.sidecar, pack.sidecarText, 'pack sidecar kept verbatim (rename-tolerant contract)');
+    }
+    const packUrls = packAssets.flatMap((p) => [p.url, p.sidecarUrl]);
+    for (const url of packUrls) {
+      assert.ok(calls.some((c) => c.url === url), `${url} fetched`);
+      assert.equal(calls.find((c) => c.url === url)?.accept, 'application/octet-stream');
+    }
   });
 
   it('fetchSetupArtifact throws a clear error on sidecar mismatch', async () => {

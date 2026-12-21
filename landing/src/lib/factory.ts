@@ -214,6 +214,16 @@ export interface SetupArtifactZip {
   sha256: string; // hex digest of the zip, cross-checked against the .sha256 sidecar
   sidecar: string; // original sidecar text, committed as .dmtools/factory-setup.zip.sha256
   base64: string; // zip bytes base64-encoded for the GitHub contents API / GitLab commit API
+  catalog: string; // verbatim catalog.json text of the same release (agent -> version)
+  packs: SetupArtifactPack[]; // the four leg agent packs the generated runners reference, resolved from catalog
+}
+
+/** One fetched + sidecar-verified agent pack (committed under .dmtools/packs/). */
+export interface SetupArtifactPack {
+  agent: string; // e.g. bug_development
+  version: string; // from catalog.json, e.g. 0.1.416
+  base64: string; // pack zip bytes
+  sidecar: string; // original .sha256 sidecar text (rename-tolerant hash-only compare contract)
 }
 
 export const defaults: FactoryConfig = {
@@ -263,6 +273,7 @@ export function isFaMemoryEnabled(c: FactoryConfig): boolean {
 /** In-repo paths of the committed setup artifact (local mode — verified by scripts/fetch-factory-setup.sh). */
 export const SETUP_ARTIFACT_ZIP_PATH = '.dmtools/factory-setup.zip';
 export const SETUP_ARTIFACT_SIDECAR_PATH = '.dmtools/factory-setup.zip.sha256';
+export const SETUP_PACKS_DIR = '.dmtools/packs';
 
 /** Local mode is ON only when the wizard holds fetched + sidecar-verified artifact bytes. */
 export function isSetupArtifactEnabled(c: FactoryConfig): boolean {
@@ -275,6 +286,11 @@ function setupArtifactFiles(c: FactoryConfig): FactoryFile[] {
   return [
     { path: SETUP_ARTIFACT_ZIP_PATH, content: zip.base64, encoding: 'base64' },
     { path: SETUP_ARTIFACT_SIDECAR_PATH, content: zip.sidecar },
+    ...zip.packs.flatMap((pack) => [
+      { path: `${SETUP_PACKS_DIR}/${pack.agent}-${pack.version}.zip`, content: pack.base64, encoding: 'base64' as const },
+      { path: `${SETUP_PACKS_DIR}/${pack.agent}-${pack.version}.zip.sha256`, content: pack.sidecar },
+    ]),
+    { path: `${SETUP_PACKS_DIR}/catalog.json`, content: zip.catalog },
   ];
 }
 
@@ -361,6 +377,14 @@ const GITLAB_TEAMMATE_REVIEW_PROMPT =
   'a top-level "decision" field with the same value (APPROVE, REQUEST_CHANGES or BLOCK). ' +
   'The GitLab factory reads "decision" to route approval or rework.';
 
+/** Runner template -> the leg agent pack it runs (used by local mode: parent.path points at the committed pack zip). */
+const RUNNER_PACK_AGENT = new Map<string, string>([
+  [runnerBug, 'bug_development'],
+  [runnerStory, 'story_development'],
+  [runnerReview, 'pr_review'],
+  [runnerRework, 'pr_rework'],
+]);
+
 function runnerJson(
   tpl: string,
   c: FactoryConfig,
@@ -370,6 +394,12 @@ function runnerJson(
   gitlabFlow: GitlabRunnerFlow = 'lifecycle',
 ): string {
   const json = JSON.parse(tpl);
+  // Local mode: the runner consumes the committed pack zip (resolver form 1) instead of the @latest registry form.
+  const packAgent = isSetupArtifactEnabled(c) ? RUNNER_PACK_AGENT.get(tpl) : undefined;
+  const pack = packAgent ? c.setupArtifactZip!.packs.find((p) => p.agent === packAgent) : undefined;
+  if (packAgent && pack) {
+    json.parent = { ...json.parent, path: `${SETUP_PACKS_DIR}/${pack.agent}-${pack.version}.zip` };
+  }
   const lifecycle = scm === 'gitlab' && gitlabFlow === 'lifecycle';
   if (lifecycle && review && c.gitlabAutoLifecycle !== false) {
     delete json.merge;

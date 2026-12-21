@@ -1207,6 +1207,9 @@ export default function FactorySetup() {
                   Source: <code>{cfg.setupArtifactZip.releaseTag}</code> · <code>{cfg.setupArtifactZip.name}</code> ·{' '}
                   {Math.max(1, Math.round(cfg.setupArtifactZip.size / 1024))} KB · sha256{' '}
                   <code title={cfg.setupArtifactZip.sha256}>{cfg.setupArtifactZip.sha256.slice(0, 12)}…</code> ✓ verified
+                  <br />
+                  Packs (committed under <code>.dmtools/packs/</code>):{' '}
+                  {cfg.setupArtifactZip.packs.map((p) => `${p.agent}-${p.version}`).join(', ')}
                 </p>
               ) : artifactBusy ? (
                 <p className="factory__featureDesc">Fetching the newest factory-setup release artifact…</p>
