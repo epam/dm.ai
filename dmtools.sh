@@ -199,20 +199,24 @@ execute_java_command() {
 #   quiet: if set, don't print info messages
 load_env_files() {
     local quiet_mode="${1:-false}"
+    local global_dir="${DMTOOLS_INSTALL_DIR:-$HOME/.dmtools}"
+    # Ordered from LOWEST priority to HIGHEST priority because later files overwrite earlier exports:
+    #   1. Global ~/.dmtools/env and ~/.dmtools/dmtools.env (lowest priority — shared across repos)
+    #   2. Script directory (~/.dmtools/bin/*.env — installer/runtime defaults)
+    #   3. Current working directory (.env, dmtools.env, dmtools-local.env — project-local wins)
     local env_files=(
-        # Current working directory (highest priority)
-        ".env"
-        "dmtools.env"
-        "dmtools-installer.env"
-        "dmtools-local.env"
-        # Script directory (lower priority)
-        "$SCRIPT_DIR/.env"
-        "$SCRIPT_DIR/dmtools.env"
-        "$SCRIPT_DIR/dmtools-installer.env"
-        "$SCRIPT_DIR/dmtools-runtime.env"
+        "$global_dir/env"
+        "$global_dir/dmtools.env"
         "$SCRIPT_DIR/dmtools-local.env"
+        "$SCRIPT_DIR/dmtools-runtime.env"
+        "$SCRIPT_DIR/dmtools-installer.env"
+        "$SCRIPT_DIR/dmtools.env"
+        "$SCRIPT_DIR/.env"
+        "dmtools-local.env"
+        "dmtools-installer.env"
+        "dmtools.env"
+        ".env"
     )
-    
     for env_file in "${env_files[@]}"; do
         if [ -f "$env_file" ] && [ -r "$env_file" ]; then
             # Check file permissions for security (should not be world-readable for sensitive data)

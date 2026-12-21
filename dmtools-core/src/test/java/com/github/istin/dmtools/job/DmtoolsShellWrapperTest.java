@@ -250,5 +250,41 @@ class DmtoolsShellWrapperTest {
         assertEquals(validWrapper, Files.readString(oldScript),
                 "Downloaded dmtools script must match the remote dmtools.sh byte-for-byte without appended tail (#746)");
     }
+
+    @Test
+    void loadEnvFilesReadsGlobalDmtoolsEnvAndLetsLocalEnvWin() throws Exception {
+        String source = wrapper();
+        Matcher m = Pattern.compile("(?s)\\nload_env_files\\(\\) \\{.*?\\n\\}\\n").matcher(source);
+        assertTrue(m.find(), "load_env_files() not found in dmtools.sh");
+
+        Path dir = Files.createTempDirectory("dmtools-global-env");
+        Path globalDir = dir.resolve("home-dmtools");
+        Path binDir = globalDir.resolve("bin");
+        Path workDir = dir.resolve("repo");
+        Files.createDirectories(binDir);
+        Files.createDirectories(workDir);
+
+        Files.writeString(globalDir.resolve("env"),
+                "GLOBAL_ONLY=from_global_env\nSHARED_KEY=from_global_env\nLOCAL_OVERRIDE=from_global_env\n");
+        Files.writeString(globalDir.resolve("dmtools.env"),
+                "SHARED_KEY=from_global_dmtools_env\nLOCAL_OVERRIDE=from_global_dmtools_env\n");
+        Files.writeString(binDir.resolve("dmtools.env"),
+                "BIN_ONLY=from_bin_env\n");
+        Files.writeString(workDir.resolve("dmtools.env"),
+                "LOCAL_OVERRIDE=from_local_repo\n");
+
+        Path lib = dir.resolve("load_env.sh");
+        Files.writeString(lib, "info() { :; }\nSCRIPT_DIR=\"" + binDir + "\"\n" + m.group());
+
+        ProcessBuilder pb = new ProcessBuilder("bash", "-c",
+                "DMTOOLS_INSTALL_DIR=\"" + globalDir + "\"; . \"" + lib + "\"; load_env_files quiet; " +
+                "printf '%s|%s|%s|%s' \"$GLOBAL_ONLY\" \"$SHARED_KEY\" \"$BIN_ONLY\" \"$LOCAL_OVERRIDE\"");
+        pb.directory(workDir.toFile());
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, p.waitFor(), out);
+        assertEquals("from_global_env|from_global_dmtools_env|from_bin_env|from_local_repo", out);
+    }
 }
 
