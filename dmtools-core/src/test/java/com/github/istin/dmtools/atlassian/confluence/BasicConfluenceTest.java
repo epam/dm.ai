@@ -143,7 +143,7 @@ public class BasicConfluenceTest {
 
         doAnswer(invocation -> {
             GenericRequest request = invocation.getArgument(0);
-            assertEquals(BASE_PATH + "/api/v2/inline-comments", request.url());
+            assertEquals(BASE_PATH + "/wiki/api/v2/inline-comments", request.url());
             JSONObject json = new JSONObject(request.getBody());
             assertEquals(commentId, json.getString("parentCommentId"));
             JSONObject bodyJson = json.getJSONObject("body");

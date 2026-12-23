@@ -513,4 +513,31 @@ public class ConfluenceApiV2Test {
             PropertyReader.clearOverrides();
         }
     }
+
+    @Test
+    public void testInlineCommentEndpointsRouteThroughPathV2ForWikiAndGatewayBasePaths() throws IOException {
+        Confluence wikiBase = Mockito.spy(new Confluence("https://org.atlassian.net/wiki", "auth"));
+        doReturn("{\"results\":[]}").when(wikiBase).execute(any(GenericRequest.class));
+        doReturn("{\"id\":\"99\"}").when(wikiBase).post(any(GenericRequest.class));
+        wikiBase.getPageInlineComments("12345", 5);
+        wikiBase.replyToInlineComment("12345", "67890", "ok");
+        ArgumentCaptor<GenericRequest> wikiGet = ArgumentCaptor.forClass(GenericRequest.class);
+        ArgumentCaptor<GenericRequest> wikiPost = ArgumentCaptor.forClass(GenericRequest.class);
+        verify(wikiBase).execute(wikiGet.capture());
+        verify(wikiBase).post(wikiPost.capture());
+        assertTrue(wikiGet.getValue().url().startsWith("https://org.atlassian.net/wiki/api/v2/pages/12345/inline-comments"));
+        assertEquals("https://org.atlassian.net/wiki/api/v2/inline-comments", wikiPost.getValue().url());
+
+        Confluence gateway = Mockito.spy(new Confluence("https://api.atlassian.com/ex/confluence/cloud-1", "auth"));
+        doReturn("{\"results\":[]}").when(gateway).execute(any(GenericRequest.class));
+        doReturn("{\"id\":\"99\"}").when(gateway).post(any(GenericRequest.class));
+        gateway.getPageInlineComments("12345", null);
+        gateway.replyToInlineComment("12345", "67890", "ok");
+        ArgumentCaptor<GenericRequest> gwGet = ArgumentCaptor.forClass(GenericRequest.class);
+        ArgumentCaptor<GenericRequest> gwPost = ArgumentCaptor.forClass(GenericRequest.class);
+        verify(gateway).execute(gwGet.capture());
+        verify(gateway).post(gwPost.capture());
+        assertTrue(gwGet.getValue().url().startsWith("https://api.atlassian.com/ex/confluence/cloud-1/wiki/api/v2/pages/12345/inline-comments"));
+        assertEquals("https://api.atlassian.com/ex/confluence/cloud-1/wiki/api/v2/inline-comments", gwPost.getValue().url());
+    }
 }
