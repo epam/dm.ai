@@ -808,6 +808,55 @@ public class InMemoryConfigurationCoverageTest {
     }
 
     @Test
+    public void testGetConfluenceLoginPassTokenBearerWithTokenOnlyReturnsRawToken() {
+        // Bearer auth: raw API token, no base64, CONFLUENCE_EMAIL not required (epam/dm.ai#912)
+        config.setProperty("CONFLUENCE_AUTH_TYPE", "Bearer");
+        config.setProperty("CONFLUENCE_API_TOKEN", "  conf-token  ");
+
+        assertEquals("conf-token", config.getConfluenceLoginPassToken());
+    }
+
+    @Test
+    public void testGetConfluenceLoginPassTokenBearerWithBlankApiTokenReturnsNull() {
+        // Under Bearer a blank CONFLUENCE_API_TOKEN must not fall back to the legacy var (epam/dm.ai#912)
+        config.setProperty("CONFLUENCE_AUTH_TYPE", "Bearer");
+        config.setProperty("CONFLUENCE_API_TOKEN", "   ");
+
+        assertNull(config.getConfluenceLoginPassToken());
+    }
+
+    @Test
+    public void testGetConfluenceLoginPassTokenExplicitBasicKeepsBase64() {
+        // Explicit Basic auth keeps the base64(email:token) behavior (regression guard)
+        config.setProperty("CONFLUENCE_AUTH_TYPE", "Basic");
+        config.setProperty("CONFLUENCE_EMAIL", "user@example.com");
+        config.setProperty("CONFLUENCE_API_TOKEN", "conf-token");
+
+        String expected = Base64.getEncoder()
+                .encodeToString("user@example.com:conf-token".getBytes(StandardCharsets.UTF_8));
+        assertEquals(expected, config.getConfluenceLoginPassToken());
+    }
+
+    @Test
+    public void testGetConfluenceLoginPassTokenBearerIgnoresLegacyToken() {
+        // Under Bearer, CONFLUENCE_LOGIN_PASS_TOKEN is ignored — credential comes only from CONFLUENCE_API_TOKEN
+        config.setProperty("CONFLUENCE_AUTH_TYPE", "Bearer");
+        config.setProperty("CONFLUENCE_LOGIN_PASS_TOKEN", "raw-legacy-pat");
+
+        assertNull(config.getConfluenceLoginPassToken());
+    }
+
+    @Test
+    public void testGetConfluenceLoginPassTokenBearerWithEmailAndLegacyOnlyReturnsNull() {
+        // Under Bearer, email + legacy token (no CONFLUENCE_API_TOKEN) still resolves to nothing
+        config.setProperty("CONFLUENCE_AUTH_TYPE", "Bearer");
+        config.setProperty("CONFLUENCE_EMAIL", "user@example.com");
+        config.setProperty("CONFLUENCE_LOGIN_PASS_TOKEN", "raw-legacy-pat");
+
+        assertNull(config.getConfluenceLoginPassToken());
+    }
+
+    @Test
     public void testConfluenceSimpleGetters() {
         config.setProperty("CONFLUENCE_BASE_PATH", "https://conf.example.com");
         config.setProperty("CONFLUENCE_EMAIL", "user@example.com");
