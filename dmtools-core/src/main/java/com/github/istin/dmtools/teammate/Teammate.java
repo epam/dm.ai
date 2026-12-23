@@ -84,6 +84,10 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
         @SerializedName("requireCliOutputFile")
         private boolean requireCliOutputFile = true;  // Default: true (strict mode by default for safety)
 
+
+        /** Optional label added to the ticket when the CLI step fails unhandled (null/empty disables). */
+        @SerializedName("errorLabel")
+        private String errorLabel;
         @SerializedName("cleanupInputFolder")
         private boolean cleanupInputFolder = true;  // Default: true (cleanup input/ folder after execution)
 
@@ -492,6 +496,7 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
         // exception is unexpected, so the job must fail loudly at the end instead of silently
         // reporting overall success with a hidden per-ticket "Skipped" result.
         List<String> unexpectedSetupFailures = new ArrayList<>();
+        List<String> unhandledCliFailures = new ArrayList<>();
         trackerClient.searchAndPerform(ticket -> {
             long overallStart = System.currentTimeMillis();
             logger.info("Processing ticket: {}", ticket.getKey());
@@ -865,6 +870,7 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
             // via other files), so a missing response.md only blocks postJSAction after a fatal CLI error.
             boolean skipPostJSAction = skipFieldUpdate
                     && (outputType != Params.OutputType.none || (cliResult != null && cliResult.hasFatalError()));
+            boolean postJsRan = false;
             if (skipPostJSAction) {
                 // Strict-mode CLI failure (requireCliOutputFile=true, no response.md): never run
                 // postJSAction against a failed/missing CLI response — mirroring the preCliJSAction
@@ -873,6 +879,7 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
                 logger.warn("Skipping postJSAction for ticket {} due to missing CLI output file (requireCliOutputFile=true)",
                            ticket.getKey());
             } else if (postJSAction != null && !postJSAction.trim().isEmpty() && !expertParams.isSkipPostJSAction()) {
+                postJsRan = true;
                 AtomicReference<Exception> postJsError = new AtomicReference<>();
                 AtomicReference<Object> postJsResult = new AtomicReference<>();
                 // cliResult is null when no cliCommands are configured; treat that as no fatal error.
@@ -976,8 +983,23 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
                 logger.info("Output type is 'none', skipping publishing results for ticket {}", ticket.getKey());
             }
 
-            // Post completion comment so the initiator is notified when the Teammate run finishes
-            postCompletionComment(trackerClient, ticket.getTicketKey(), ciRunUrl, initiator, expertParams);
+            boolean cliFailedUnhandled = expertParams.isSkipAIProcessing()
+                    && cliResult != null
+                    && cliResult.hasFatalError()
+                    && !postJsRan;
+
+            if (cliFailedUnhandled) {
+                if (outputType == Params.OutputType.none && shouldPostComments(expertParams)) {
+                    reportCliFailure(trackerClient, ticket, expertParams, cliResult, response, initiator, ciRunUrl);
+                } else {
+                    applyOptionalErrorLabel(trackerClient, ticket, expertParams);
+                }
+                unhandledCliFailures.add(ticket.getKey());
+            } else if (!(cliResult != null && cliResult.hasFatalError())
+                    && !(skipFieldUpdate && outputType != Params.OutputType.none)) {
+                // Post completion comment so the initiator is notified when the Teammate run finishes
+                postCompletionComment(trackerClient, ticket.getTicketKey(), ciRunUrl, initiator, expertParams);
+            }
 
             results.add(new ResultItem(ticket.getTicketKey(), response));
             return false;
@@ -992,7 +1014,68 @@ public class Teammate extends AbstractJob<Teammate.TeammateParams, List<ResultIt
                 "command failure) for ticket(s) " + unexpectedSetupFailures + " — see the warnings logged above " +
                 "for the underlying error(s).");
         }
+        if (!unhandledCliFailures.isEmpty()) {
+            throw new RuntimeException("Teammate job failed: CLI step failed with a non-zero exit "
+                + "for ticket(s) " + unhandledCliFailures + ".");
+        }
         return results;
+    }
+
+    static String buildCliFailureComment(String initiator, TrackerClient<?> trackerClient, String[] cliCommands,
+                                         CliExecutionHelper.CliExecutionResult cliResult, String detail, String ciRunUrl) {
+        StringBuilder sb = new StringBuilder();
+        if (initiator != null && !initiator.isEmpty()) {
+            try {
+                sb.append(trackerClient.tag(initiator)).append(", \n\n");
+            } catch (Exception e) {
+                logger.warn("Failed to tag initiator {} in CLI failure comment: {}", initiator, e.getMessage());
+            }
+        }
+        sb.append("❌ Teammate run failed: CLI step did not succeed.");
+        if (cliCommands != null && cliCommands.length > 0) {
+            sb.append("\nCommand: ").append(truncateForComment(String.join(" && ", cliCommands), 300));
+        }
+        if (cliResult != null && cliResult.getLastExitCode() != null) {
+            sb.append("\nExit code: ").append(cliResult.getLastExitCode());
+        }
+        String reason = cliResult != null && cliResult.getLastErrorMessage() != null && !cliResult.getLastErrorMessage().isBlank()
+                ? cliResult.getLastErrorMessage()
+                : detail;
+        if (reason != null && !reason.isBlank()) {
+            sb.append("\nReason: ").append(truncateForComment(reason.trim(), 1000));
+        }
+        if (ciRunUrl != null && !ciRunUrl.isEmpty()) {
+            sb.append("\nCI Run: ").append(ciRunUrl);
+        }
+        return sb.toString();
+    }
+
+    private static String truncateForComment(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max) + "…";
+    }
+
+    private void reportCliFailure(TrackerClient<?> trackerClient, ITicket ticket, TeammateParams params,
+                                  CliExecutionHelper.CliExecutionResult cliResult, String detail,
+                                  String initiator, String ciRunUrl) {
+        try {
+            String comment = buildCliFailureComment(initiator, trackerClient, params.getCliCommands(), cliResult, detail, ciRunUrl);
+            trackerClient.postComment(ticket.getTicketKey(), agentNamePrefix(params) + comment);
+            logger.info("Posted CLI failure comment to ticket {}", ticket.getKey());
+        } catch (Exception e) {
+            logger.error("Failed to post CLI failure comment to ticket {}: {}", ticket.getKey(), e.getMessage());
+        }
+        applyOptionalErrorLabel(trackerClient, ticket, params);
+    }
+
+    private void applyOptionalErrorLabel(TrackerClient<?> trackerClient, ITicket ticket, TeammateParams params) {
+        String errorLabel = params.getErrorLabel();
+        if (errorLabel != null && !errorLabel.isBlank()) {
+            try {
+                trackerClient.addLabelIfNotExists(ticket, errorLabel);
+            } catch (Exception e) {
+                logger.error("Failed to add label '{}' to ticket {}: {}", errorLabel, ticket.getKey(), e.getMessage());
+            }
+        }
     }
 
     /**
