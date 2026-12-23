@@ -547,7 +547,7 @@ public class Confluence extends AtlassianRestClient implements UriToObject {
         @MCPParam(name = "limit", description = "Maximum number of inline comments to return. Defaults to 25 if not provided.", required = false, example = "25")
         Integer limit
     ) throws IOException {
-        GenericRequest request = new GenericRequest(this, getBasePath() + "/api/v2/pages/" + pageId + "/inline-comments");
+        GenericRequest request = new GenericRequest(this, pathV2("pages/" + pageId + "/inline-comments"));
         request.param("body-format", "storage");
         if (limit != null && limit > 0) {
             request.param("limit", String.valueOf(limit));
@@ -569,7 +569,7 @@ public class Confluence extends AtlassianRestClient implements UriToObject {
         @MCPParam(name = "body", description = "The reply text in plain text. Line breaks are converted to paragraphs.", required = true, example = "Thanks for the note, I will check it.")
         String body
     ) throws IOException {
-        GenericRequest request = new GenericRequest(this, getBasePath() + "/api/v2/inline-comments");
+        GenericRequest request = new GenericRequest(this, pathV2("inline-comments"));
         request.setBody(new JSONObject()
             .put("parentCommentId", commentId)
             .put("body", new JSONObject()
