@@ -260,7 +260,17 @@ export default function FactorySetup() {
   useEffect(() => {
     const ids = ['step-repo', 'step-fa', 'step-providers', 'step-ci', 'step-runtime', 'step-secrets'];
     const onScroll = () => {
-      const trigger = 220;
+      const stepsNav = document.querySelector('.factory__steps');
+      const navBottom = stepsNav ? stepsNav.getBoundingClientRect().bottom : 176;
+      // Must exceed scroll-margin-top (11rem = 176px, or 14.5rem = 232px on <=1100px)
+      // so clicking a #step-* anchor highlights the target card rather than the previous one.
+      const trigger = Math.max(256, navBottom + 48);
+      const atBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8;
+      if (atBottom) {
+        setActiveStep(ids[ids.length - 1]);
+        return;
+      }
       let current = ids[0];
       for (const id of ids) {
         const el = document.getElementById(id);
@@ -270,9 +280,20 @@ export default function FactorySetup() {
       }
       setActiveStep(current);
     };
+    const onHashChange = () => {
+      const hashId = window.location.hash.replace(/^#/, '');
+      if (ids.includes(hashId)) {
+        setActiveStep(hashId);
+      }
+    };
     onScroll();
+    onHashChange();
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('hashchange', onHashChange);
+    };
   }, []);
   useEffect(() => {
     setRepos([]);
