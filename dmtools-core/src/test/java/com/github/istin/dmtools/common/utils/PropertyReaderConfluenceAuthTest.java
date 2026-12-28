@@ -119,6 +119,66 @@ public class PropertyReaderConfluenceAuthTest {
     }
 
     @Test
+    public void testBearerAuth_TokenOnly_ReturnsRawToken() {
+        // Given: Bearer auth type with only the API token (no email — email is not required)
+        propertyReader.setTestProperty("CONFLUENCE_AUTH_TYPE", "Bearer");
+        propertyReader.setTestProperty("CONFLUENCE_API_TOKEN", "  ATT123456789  ");
+
+        // When: getting the login pass token
+        String result = propertyReader.getConfluenceLoginPassToken();
+
+        // Then: should return the raw trimmed token (epam/dm.ai#912)
+        assertEquals("Bearer auth should return the raw token even without email", "ATT123456789", result);
+    }
+
+    @Test
+    public void testBearerAuth_BlankApiToken_ReturnsNull() {
+        // Given: Bearer auth type with a blank API token (no legacy token configured)
+        propertyReader.setTestProperty("CONFLUENCE_AUTH_TYPE", "Bearer");
+        propertyReader.setTestProperty("CONFLUENCE_API_TOKEN", "   ");
+
+        // When: getting the login pass token
+        String result = propertyReader.getConfluenceLoginPassToken();
+
+        // Then: should return null — Bearer never falls back to CONFLUENCE_LOGIN_PASS_TOKEN
+        assertNull("Bearer mode must not fall back to the legacy token when the API token is blank", result);
+    }
+
+    @Test
+    public void testBearerAuth_AuthTypeCaseInsensitive() {
+        // Given: mixed-case variant of the Bearer auth type
+        propertyReader.setTestProperty("CONFLUENCE_AUTH_TYPE", "bEaReR");
+        propertyReader.setTestProperty("CONFLUENCE_API_TOKEN", "ATT123456789");
+
+        // When: getting the login pass token
+        String result = propertyReader.getConfluenceLoginPassToken();
+
+        // Then: should still return the raw API token
+        assertEquals("Bearer matching should be case-insensitive", "ATT123456789", result);
+    }
+
+    @Test
+    public void testBearerAuth_LegacyTokenOnly_ReturnsNull() {
+        // Under Bearer, CONFLUENCE_LOGIN_PASS_TOKEN is ignored — the credential comes only from CONFLUENCE_API_TOKEN
+        propertyReader.setTestProperty("CONFLUENCE_AUTH_TYPE", "Bearer");
+        propertyReader.setTestProperty("CONFLUENCE_LOGIN_PASS_TOKEN", "raw-legacy-pat");
+
+        // When / Then
+        assertNull("Bearer mode must ignore the legacy token", propertyReader.getConfluenceLoginPassToken());
+    }
+
+    @Test
+    public void testBearerAuth_EmailAndLegacyOnly_ReturnsNull() {
+        // Under Bearer, email + legacy token (no CONFLUENCE_API_TOKEN) still resolves to nothing
+        propertyReader.setTestProperty("CONFLUENCE_AUTH_TYPE", "Bearer");
+        propertyReader.setTestProperty("CONFLUENCE_EMAIL", "john.doe@company.com");
+        propertyReader.setTestProperty("CONFLUENCE_LOGIN_PASS_TOKEN", "raw-legacy-pat");
+
+        // When / Then
+        assertNull("Bearer mode must ignore the legacy token even with email set", propertyReader.getConfluenceLoginPassToken());
+    }
+
+    @Test
     public void testLegacyAuthentication_Base64Token() {
         // Given: only legacy base64 token is provided
         String legacyToken = "bGVnYWN5VG9rZW46cGFzc3dvcmQ="; // base64("legacyToken:password")
